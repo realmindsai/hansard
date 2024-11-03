@@ -31,11 +31,9 @@ class ParliamentParser:
                          mp_name TEXT,
                          utterance TEXT,
                          sequence_id INTEGER,
-                         paragraph_id INTEGER,
                          file_id TEXT)''')
             c.execute('CREATE INDEX IF NOT EXISTS idx_mp_name ON utterances(mp_name)')
             c.execute('CREATE INDEX IF NOT EXISTS idx_file_id ON utterances(file_id)')
-            c.execute('CREATE INDEX IF NOT EXISTS idx_paragraph ON utterances(paragraph_id)')
             conn.commit()
 
     def convert_pdf_to_text(self, pdf_path: str) -> Optional[str]:
@@ -64,6 +62,49 @@ class ParliamentParser:
             print(f"Error converting PDF {pdf_path}: {str(e)}", file=LOG_OUTPUT)
             return None
 
+    def preprocess_text(self, text):
+        """Remove page boundaries and replace with single blank line"""
+        # Regular expressions for different page boundary patterns
+        
+
+
+        HEADER_TYPES = r'(?:[A-Z ()]+ BILL||QUESTIONS WITHOUT NOTICE|MATTER OF PUBLIC IMPORTANCE|MEMBERS STATEMENTS|GOVERNOR’S SPEECH|QUESTIONS WITHOUT NOTICE|BUSINESS OF THE HOUSE|APPROPRIATION.*?BILL)'
+
+        patterns = [
+            # Pattern for date-based headers
+            rf'\f{HEADER_TYPES}\s*\n[A-Za-z]+,\s+\d+\s+[A-Za-z]+\s+\d{{4}}\s*\nASSEMBLY',
+            
+            
+            # Pattern for number-based headers  
+            rf'\f{HEADER_TYPES}\s+\d+\s+ASSEMBLY',
+            
+            # Pattern for headers with date and number
+            rf'\f{HEADER_TYPES}\s+[A-Za-z]+,\s+\d+\s+[A-Za-z]+\s+\d{4}\s+ASSEMBLY\s+\d+',
+
+             # Dates only 
+            r'^[A-Za-z]+,\s+\d+\s+[A-Za-z]+\s+\d{{4}}$',
+
+             # page numbers only 
+            rf'^\d{{4}}$',
+
+            r'(?:Mr|Mrs|Ms|Dr)\s+[A-Z][A-Za-z\s]+interjected\.$',
+            r'An honourable member interjected\.$',
+            r'Honourable members interjecting.$',
+            r'ADJOURNMENT|BUSINESS OF THE HOUSE|Legislative Council',
+            
+        ]
+        
+        # Combine all patterns
+        combined_pattern = '|'.join(patterns)
+        
+        # Replace all matching patterns with a single newline
+        processed_text = re.sub(combined_pattern, '\n', text, flags=re.MULTILINE)
+        
+        # Remove any multiple consecutive newlines
+        processed_text = re.sub(r'\n\s*\n', '\n\n', processed_text)
+        
+        return processed_text
+
     def parse_file(self, file_path, output_to_terminal=False, filter_speaker=None):
         """Parse a single file and store utterances in database"""
         file_id = Path(file_path).name
@@ -78,6 +119,9 @@ class ParliamentParser:
             else:
                 with open(file_path, 'r', encoding='utf-8') as f:
                     text = f.read()
+
+            # Preprocess the text to handle page boundaries
+            text = self.preprocess_text(text)
 
             print(f"Processing {file_path}...", file=LOG_OUTPUT)
             utterances = self.parse_text(text)
@@ -107,102 +151,174 @@ class ParliamentParser:
             print(f"\nFile: {file_id}")
             print(f"Speaker: {u['speaker']}")
             print(f"Sequence: {u['sequence_id']}")
-            print(f"Paragraph: {u['paragraph_id']}")
             print("Utterance:")
             print("-" * 80)
             print(u['utterance'])
             print("-" * 80)
 
-# ... existing code ...
-
     def parse_text(self, text):
-        """Parse text into list of utterances"""
-        if text is None:
-            print("ERROR: Input text is None", file=LOG_OUTPUT)
-            raise ValueError("Input text is None")
-
-        speaker_pattern = r'^((?:Mr|Mrs|Ms|Dr)\s+[A-Z]+ )|The SPEAKER '
-        speaker_pattern = r'^(Mr|Mrs|Ms|Dr)\s+[A-Z][A-Za-z]+\s|The SPEAKER '
-
-        # Validate input type
-        if not isinstance(text, str):
-            print(f"ERROR: Expected string input, got {type(text)}", file=LOG_OUTPUT)
-            raise ValueError(f"Expected string input, got {type(text)}")
-
-        # Debug input text
-        print(f"DEBUG: Input text length: {len(text)}", file=LOG_OUTPUT)
-        print(f"DEBUG: Text starts with: {text[:200].replace('\n', '\\n')}", file=LOG_OUTPUT)
-
-        try:
-            paragraphs = [p.strip() for p in re.split(r'\n\s*\n', text) if p and p.strip()]
-        except Exception as e:
-            print(f"ERROR: Failed to split paragraphs: {str(e)}", file=LOG_OUTPUT)
-            print("Stack trace:", file=LOG_OUTPUT)
-            traceback.print_exc(file=LOG_OUTPUT)
-            raise
-
-        # Debug paragraph count
-        print(f"DEBUG: Found {len(paragraphs)} paragraphs", file=LOG_OUTPUT)
-        if len(paragraphs) == 0:
-            print("ERROR: No paragraphs found in input text", file=LOG_OUTPUT)
-            raise ValueError("No paragraphs found in input text")
-
         utterances = []
-        sequence_id = 0
+        lines = text.split('\n')
+        start_processing = False
+        sequence_id = 1
         current_speaker = None
-        current_utterance = []
+        current_utterance = ''
+        buffer_lines = []
 
-        # Process each paragraph
-        for paragraph_id, paragraph in enumerate(paragraphs, 1):
-            if paragraph is None:
-                print(f"WARNING: Paragraph {paragraph_id} is None, skipping", file=LOG_OUTPUT)
+    # Updated regular expressions to identify speaker lines
+        speaker_line_re = re.compile(
+            r'^(?P<speaker>(?:Mr|Mrs|Ms|Dr)?\s*[A-Z][A-Za-z\-]+(?:\s+[A-Z][A-Za-z\-]+)*(?:\s*\([^)]+\))*|The\s+(DEPUTY\s+|ACTING\s+)?(?:SPEAKER|PRESIDENT|CHAIR)(?:\s+\([^)]+\))?)\s*[:—]\s*(?P<speech>.*)'
+        )
+
+        # Updated pattern for complete speaker line including time
+        complete_speaker_line_re = re.compile(
+            r'^(?P<speaker>(?:Mr|Mrs|Ms|Dr)?\s*[A-Z][A-Za-z\-]+(?:\s+[A-Z][A-Za-z\-]+)*)\s*\((?:[A-Za-z\s,]+)\)\s*\((?:\d{1,2}:\d{2})\)[:—]\s*(?P<speech>.*)'
+        )
+
+        # Additional pattern for role-based speakers with names in parentheses
+        role_speaker_re = re.compile(
+            r'^(?P<speaker>The\s+(?:DEPUTY\s+|ACTING\s+)?(?:SPEAKER|PRESIDENT|CHAIR)(?:\s+\([^)]+\))?)\s*[:—]\s*(?P<speech>.*)'
+        )
+
+        # Updated pattern for split speaker lines - first part
+        split_speaker_start_re = re.compile(
+            r'^(?P<speaker>(?:Mr|Mrs|Ms|Dr)?\s*[A-Z][A-Za-z\-]+(?:\s+[A-Z][A-Za-z\-]+)*)\s*\((?:[A-Za-z\s]+(?:Victoria|Metropolitan|Eastern|Western|Northern|Southern|[A-Za-z]+)[^)]*(?:—[A-Za-z\s,]+)?)?$'
+        )
+
+        # Updated pattern for adjournment matter format
+        adjournment_re = re.compile(
+            r'^(?P<speaker>[A-Za-z\-]+(?:\s+[A-Z][A-Za-z\-]+)*)\s*\([^)]+\)\s*\(\d{1,2}:\d{2}\):\s*\(\d+\)\s*(?P<speech>.*)'
+        )
+
+
+        # Updated regular expressions to identify speaker lines
+        speaker_line_re = re.compile(
+            r'^(?P<speaker>(?:Mr|Mrs|Ms|Dr)\s+[A-Z][A-Za-z\-]+(?:\s+[A-Z][A-Za-z\-]+)*(?:\s*\([^)]+\))*|The\s+(DEPUTY\s+|ACTING\s+)?(?:SPEAKER|PRESIDENT|CHAIR))\s*[:—]\s*(?P<speech>.*)'
+        )
+
+        # Updated pattern for complete speaker line including time
+        complete_speaker_line_re = re.compile(
+            r'^(?P<speaker>(?:Mr|Mrs|Ms|Dr)\s+[A-Z][A-Za-z\-]+)\s*\((?:[A-Za-z\s,]+)\)\s*\(\d{1,2}:\d{2}\)[:—]\s*(?P<speech>.*)'
+        )
+
+        # Additional pattern for simple role-based speakers
+        role_speaker_re = re.compile(
+            r'^(?P<speaker>The\s+(?:DEPUTY\s+|ACTING\s+)?(?:SPEAKER|PRESIDENT|CHAIR))[:—]\s*(?P<speech>.*)'
+        )
+
+
+        # Updated pattern for split speaker lines - first part
+        split_speaker_start_re = re.compile(
+            r'^(?P<speaker>(?:Mr|Mrs|Ms|Dr)\s+[A-Z][A-Za-z\-]+)\s*\((?:[A-Za-z\s]+(?:Victoria|Metropolitan|Eastern|Western|Northern|Southern)[^)]*(?:—[A-Za-z\s,]+)?)?$'
+        )
+        
+        # Updated pattern for ministerial title continuation
+        split_speaker_middle_re = re.compile(
+            r'^(?:Development|Minister for[^)]+)$'
+        )
+        
+        # Updated pattern for split speaker continuation with time
+        split_speaker_cont_re = re.compile(
+            r'^\s*(?:[A-Za-z\s,]+\))?\s*\(\d{1,2}:\d{2}\)[:—]\s*(?P<speech>.*)'
+        )
+        
+        start_after_re = re.compile(
+            r'^(BUSINESS OF THE HOUSE|ACKNOWLEDGEMENT OF COUNTRY|The (DEPUTY |ACTING )?SPEAKER.*took.*|The (DEPUTY |ACTING )?PRESIDENT.*took.*)$'
+        )
+
+        for line in lines:
+            line = line.strip()
+
+            # Start processing after 'BUSINESS OF THE HOUSE'
+            if not start_processing:
+                if start_after_re.match(line):
+                    start_processing = True
                 continue
 
-            try:
-                #multiline match
-                speaker_match = re.match(speaker_pattern, paragraph, flags=re.MULTILINE)
+            if not line:
+                buffer_lines = []  # Clear buffer on empty lines
+                continue
 
-                # If we find a new speaker
-                if speaker_match:
-                    # Save the previous speaker's accumulated utterance if it exists
-                    if current_speaker and current_utterance:
+            # First check for simple role-based speakers
+            match = role_speaker_re.match(line)
+            if match:
+                if current_utterance and current_speaker:
+                    utterances.append({
+                        'speaker': current_speaker,
+                        'utterance': current_utterance.strip(),
+                        'sequence_id': sequence_id
+                    })
+                    sequence_id += 1
+                
+                current_speaker = match.group('speaker')
+                current_utterance = match.group('speech')
+                buffer_lines = []
+                continue
+
+            # next try to match a complete speaker line
+            match = speaker_line_re.match(line)
+            if match:
+                # Save the previous utterance if it exists
+                if current_utterance and current_speaker:
+                    utterances.append({
+                        'speaker': current_speaker,
+                        'utterance': current_utterance.strip(),
+                        'sequence_id': sequence_id
+                    })
+                    sequence_id += 1
+
+                # Start a new utterance
+                current_speaker = match.group('speaker')
+                current_utterance = match.group('speech')
+                buffer_lines = []  # Clear buffer
+                continue
+
+            # Check for split speaker pattern
+            split_start_match = split_speaker_start_re.match(line)
+            if split_start_match:
+                buffer_lines = [line]  # Start collecting split lines
+                continue
+
+        # Check if we're in the middle of a split speaker declaration
+            if buffer_lines:
+                # Check if this is a ministerial title continuation
+                if split_speaker_middle_re.match(line):
+                    buffer_lines.append(line)
+                    continue
+                    
+                # Try to match the end of a split speaker pattern
+                split_end_match = split_speaker_cont_re.match(line)
+                if split_end_match:
+                    # Save previous utterance if it exists
+                    if current_utterance and current_speaker:
                         utterances.append({
                             'speaker': current_speaker,
-                            'utterance': ' '.join(current_utterance),
-                            'sequence_id': sequence_id,
-                            'paragraph_id': paragraph_id - 1
+                            'utterance': current_utterance.strip(),
+                            'sequence_id': sequence_id
                         })
                         sequence_id += 1
-                        current_utterance = []
 
-                    # Set the new current speaker
-                    current_speaker = speaker_match.group(0).replace('—','').strip()
-                    # Add the first utterance for this speaker
-                    utterance = re.sub(speaker_pattern, '', paragraph).strip()
-                    if utterance:
-                        current_utterance.append(utterance)
+                    # Combine the split lines to form the complete speaker and speech
+                    current_speaker = ' '.join(buffer_lines)
+                    current_utterance = split_end_match.group('speech')
+                    buffer_lines = []
+                    continue
+                else:
+                    buffer_lines.append(line)
+                    continue
 
-                # If no new speaker is found, append to current utterance
-                elif current_speaker:
-                    current_utterance.append(paragraph.strip())
+            # Continue the current utterance
+            if current_utterance:
+                current_utterance += '\n' + line
 
-            except Exception as e:
-                print(f"ERROR: Failed processing paragraph {paragraph_id}: {str(e)}", file=LOG_OUTPUT)
-                print(f"DEBUG: Problematic paragraph content: {paragraph[:200]}", file=LOG_OUTPUT)
-                print("Stack trace:", file=LOG_OUTPUT)
-                traceback.print_exc(file=LOG_OUTPUT)
-                raise
-
-        # Don't forget to add the last speaker's utterance
-        if current_speaker and current_utterance:
+        # Add the last utterance
+        if current_utterance and current_speaker:
             utterances.append({
                 'speaker': current_speaker,
-                'utterance': ' '.join(current_utterance),
-                'sequence_id': sequence_id,
-                'paragraph_id': len(paragraphs)
+                'utterance': current_utterance.strip(),
+                'sequence_id': sequence_id
             })
 
-        print(f"DEBUG: Successfully extracted {len(utterances)} utterances", file=LOG_OUTPUT)
         return utterances
 
 
@@ -220,9 +336,9 @@ class ParliamentParser:
             # Store new utterances
             for u in utterances:
                 c.execute('''INSERT INTO utterances
-                            (mp_name, utterance, sequence_id, paragraph_id, file_id)
-                            VALUES (?, ?, ?, ?, ?)''',
-                         (u['speaker'], u['utterance'], u['sequence_id'], u['paragraph_id'], file_id))
+                            (mp_name, utterance, sequence_id,  file_id)
+                            VALUES (?, ?, ?, ?)''',
+                         (u['speaker'], u['utterance'], u['sequence_id'],  file_id))
             conn.commit()
 
 def process_files(files, args):
@@ -277,4 +393,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
