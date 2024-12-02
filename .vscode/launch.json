@@ -11,7 +11,7 @@
             "program": "${file}",
             "console": "integratedTerminal",
             "args": [
-                "hansard_pdfs/2007-05-22_Legislative_Assembly_Final.txt"
+                "hansard_pdfs/2024-02-06_Legislative_Council_Final.txt"
             ]
         }
     ]

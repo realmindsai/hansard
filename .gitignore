@@ -10,3 +10,8 @@ wheels/
 .venv
 hansard_*/
 data/
+*json
+*csv
+*md
+*txt
+*db
