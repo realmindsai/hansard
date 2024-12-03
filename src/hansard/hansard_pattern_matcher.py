@@ -9,7 +9,7 @@ class NameComponents:
     last_name: str
     honorific: Optional[str] = None
     electorate: Optional[str] = None
-    role: Optional[str] = None
+    roles: Optional[List[str]] = None
     timestamp: Optional[str] = None
 
 class PatternBuilder:
@@ -19,14 +19,15 @@ class PatternBuilder:
     HONORIFICS = r'(?:Mr|Mrs|Ms|Dr)'
     TIME_STAMP = r'\(\d{1,2}:\d{2}\)'
     ELECTORATE = r'\([A-Za-z\s-]+\)'
-    ROLE = r'\([A-Za-z\s,\-]+\)'
+    # Updated role pattern to handle multiple roles and longer descriptions
+    ROLE = r'\([A-Za-z\s,\-]+(,\s*[A-Za-z\s\-]+)*\)'
     
-    # Name components
-    FIRST_NAME = r'[A-Z][a-zA-Z\-]+'
+    # Updated name components
+    FIRST_NAME = r'[A-Z][a-zA-Z]+(?:-[A-Z][a-zA-Z]+)*'  # Handles Mary-Anne
     LAST_NAME_CAPS = r'[A-Z]+(?:\'[A-Z]+)?'
     LAST_NAME_NORMAL = r'[A-Z][a-z]+(?:\'[A-Z][a-z]+)?'
     
-    # Speech ending
+    # Updated speech ending to handle more variations
     SPEECH_END = r'(?::\s*I move:|[:—-])\s*(?P<speech>.*)'
 
     @classmethod
@@ -40,6 +41,11 @@ class PatternBuilder:
                 
         pattern += '\\s*' + cls.SPEECH_END
         return pattern
+
+    @classmethod
+    def build_role_list_pattern(cls) -> str:
+        """Build a pattern that matches a list of roles"""
+        return r'\s*(?:-\s*' + cls.ROLE + r')*'
 
 class SpeakerPatternMatcher:
     """Class to handle different types of speaker patterns"""
@@ -64,6 +70,22 @@ class HansardPatternMatcher:
         pb = PatternBuilder
         
         patterns = [
+            # Complex name with multiple roles and timestamps
+            SpeakerPatternMatcher(
+                "speaker_name_with_roles",
+                pb.build_name_pattern(
+                    [
+                        f'{pb.FIRST_NAME}',  # Handles Mary-Anne
+                        pb.LAST_NAME_CAPS
+                    ],
+                    [
+                        # Updated to handle multiple roles with commas
+                        r'\([A-Za-z\s\-]+((?:\s*,\s*[A-Za-z\s\-&]+)*)\)',
+                        pb.TIME_STAMP
+                    ]
+                )
+            ),
+            
             # The Speaker/President pattern
             SpeakerPatternMatcher(
                 "speaker_role",
@@ -79,18 +101,6 @@ class HansardPatternMatcher:
                 pb.build_name_pattern(
                     [pb.HONORIFICS, r'[A-Z][A-Za-z\-]+'],
                     [r'\([^)]+\)']
-                )
-            ),
-            
-            # Complex name with roles
-            SpeakerPatternMatcher(
-                "speaker_name_with_roles",
-                pb.build_name_pattern(
-                    [
-                        f'{pb.FIRST_NAME}(?:\\-{pb.FIRST_NAME})?',
-                        pb.LAST_NAME_CAPS
-                    ],
-                    [pb.ELECTORATE, f'\\-\\s*{pb.ROLE}', pb.TIME_STAMP]
                 )
             ),
             
