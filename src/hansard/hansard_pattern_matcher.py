@@ -18,16 +18,16 @@ class PatternBuilder:
     # Basic building blocks
     HONORIFICS = r'(?:Mr|Mrs|Ms|Dr)'
     TIME_STAMP = r'\(\d{1,2}:\d{2}\)'
-    ELECTORATE = r'\([A-Za-z\s-]+\)'
-    # Updated role pattern to handle multiple roles and longer descriptions
+    ELECTORATE = r'\([A-Za-z\s\-]+\)'  # Handles "Ovens Valley"
     ROLE = r'\([A-Za-z\s,\-]+(,\s*[A-Za-z\s\-]+)*\)'
     
     # Updated name components
-    FIRST_NAME = r'[A-Z][a-zA-Z]+(?:-[A-Z][a-zA-Z]+)*'  # Handles Mary-Anne
-    LAST_NAME_CAPS = r'[A-Z]+(?:\'[A-Z]+)?'
-    LAST_NAME_NORMAL = r'[A-Z][a-z]+(?:\'[A-Z][a-z]+)?'
+    FIRST_NAME = r'[A-Z][a-zA-Z]+(?:-[A-Z][a-zA-Z]+)*'  # Handles "Tim"
+    LAST_NAME_CAPS = r'[A-Z]+(?:\'[A-Z]+)?'  # Full caps like "SMITH"
+    LAST_NAME_NORMAL = r'[A-Z][a-z]+(?:\'[A-Z][a-z]+)?'  # Normal case like "Smith"
+    LAST_NAME_MIXED = r'(?:[A-Z][a-z]*)?[A-Z]+' # Handles "McCURDY"
     
-    # Updated speech ending to handle more variations
+    # Speech ending with more variations
     SPEECH_END = r'(?::\s*I move:|[:—-])\s*(?P<speech>.*)'
 
     @classmethod
@@ -70,16 +70,24 @@ class HansardPatternMatcher:
         pb = PatternBuilder
         
         patterns = [
-            # Complex name with multiple roles and timestamps
+            # Mixed case surname pattern (e.g., "Tim McCURDY")
+            SpeakerPatternMatcher(
+                "speaker_mixed_case",
+                pb.build_name_pattern(
+                    [pb.FIRST_NAME, pb.LAST_NAME_MIXED],
+                    [pb.ELECTORATE, pb.TIME_STAMP]
+                )
+            ),
+            
+            # Complex name with roles pattern
             SpeakerPatternMatcher(
                 "speaker_name_with_roles",
                 pb.build_name_pattern(
                     [
-                        f'{pb.FIRST_NAME}',  # Handles Mary-Anne
+                        f'{pb.FIRST_NAME}',
                         pb.LAST_NAME_CAPS
                     ],
                     [
-                        # Updated to handle multiple roles with commas
                         r'\([A-Za-z\s\-]+((?:\s*,\s*[A-Za-z\s\-&]+)*)\)',
                         pb.TIME_STAMP
                     ]
@@ -95,7 +103,7 @@ class HansardPatternMatcher:
                 )
             ),
             
-            # Regular name with honorific
+            # Regular honorific name pattern
             SpeakerPatternMatcher(
                 "speaker_name",
                 pb.build_name_pattern(
@@ -139,3 +147,19 @@ class HansardPatternMatcher:
             if speaker := pattern.match(text):
                 matches.append((pattern.name, speaker))
         return matches
+
+# Test the pattern matcher
+if __name__ == "__main__":
+    test_cases = [
+        "Tim McCURDY (Ovens Valley) (10:15): My question is",
+        "Mary-Anne THOMAS (Macedon - Leader of the House): Some speech",
+        "Mr SMITH: Another speech",
+        "The SPEAKER: Order!"
+    ]
+    
+    matcher = HansardPatternMatcher()
+    for test in test_cases:
+        matches = matcher.get_pattern_matches(test)
+        print(f"\nInput: {test}")
+        for pattern_name, speaker in matches:
+            print(f"Matched by {pattern_name}: {speaker}")

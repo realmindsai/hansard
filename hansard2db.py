@@ -5,7 +5,7 @@ import sys
 import json
 import re
 from datetime import datetime
-from .hansard_pattern_matcher import HansardPatternMatcher
+from src.hansard.hansard_pattern_matcher import HansardPatternMatcher
 
 LOG_OUTPUT=sys.stderr
 ###############################################################################
