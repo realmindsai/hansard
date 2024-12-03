@@ -1,60 +1,131 @@
+from dataclasses import dataclass
+from typing import Optional, List, Pattern
 import re
 
+@dataclass
+class NameComponents:
+    """Data class to store name pattern components"""
+    first_name: str
+    last_name: str
+    honorific: Optional[str] = None
+    electorate: Optional[str] = None
+    role: Optional[str] = None
+    timestamp: Optional[str] = None
+
+class PatternBuilder:
+    """Builder class for creating regex patterns"""
+    
+    # Basic building blocks
+    HONORIFICS = r'(?:Mr|Mrs|Ms|Dr)'
+    TIME_STAMP = r'\(\d{1,2}:\d{2}\)'
+    ELECTORATE = r'\([A-Za-z\s-]+\)'
+    ROLE = r'\([A-Za-z\s,\-]+\)'
+    
+    # Name components
+    FIRST_NAME = r'[A-Z][a-zA-Z\-]+'
+    LAST_NAME_CAPS = r'[A-Z]+(?:\'[A-Z]+)?'
+    LAST_NAME_NORMAL = r'[A-Z][a-z]+(?:\'[A-Z][a-z]+)?'
+    
+    # Speech ending
+    SPEECH_END = r'(?::\s*I move:|[:—-])\s*(?P<speech>.*)'
+
+    @classmethod
+    def build_name_pattern(cls, components: List[str], optional_components: List[str] = None) -> str:
+        """Build a regex pattern from required and optional components"""
+        pattern = '^(?P<speaker>' + '\\s+'.join(components) + ')'
+        
+        if optional_components:
+            for component in optional_components:
+                pattern += f'(?:\\s*{component})?'
+                
+        pattern += '\\s*' + cls.SPEECH_END
+        return pattern
+
+class SpeakerPatternMatcher:
+    """Class to handle different types of speaker patterns"""
+    
+    def __init__(self, name: str, pattern: str):
+        self.name = name
+        self.pattern = re.compile(pattern)
+        
+    def match(self, text: str) -> Optional[str]:
+        """Try to match the pattern against the text"""
+        match = self.pattern.match(text)
+        return match.group('speaker') if match else None
+
 class HansardPatternMatcher:
+    """Main class for matching speaker patterns in Hansard text"""
+    
     def __init__(self):
-        # Base patterns
-        # Basic building blocks
-        self.honorifics = r'(?:Mr|Mrs|Ms|Dr)'
-        self.time_stamp = r'\(\d{1,2}:\d{2}\)'
-        self.electorate = r'\([A-Za-z\s-]+\)'  # Added hyphen for electorate names
-        self.role = r'\([A-Za-z\s,\-]+\)'  # Pattern for ministerial roles
-        # Simple name patterns 
-        self.first_name = r'[A-Z][a-zA-Z\-]+'  # Modified to handle Mary-Anne
-        self.last_name_caps = r'[A-Z]+(?:\'[A-Z]+)?'  # Handles D'AMBROSIO
-        self.last_name_normal = r'[A-Z][a-z]+(?:\'[A-Z][a-z]+)?'  # Handles D'Ambrosio
-        # Line endings - combine alternatives into one pattern
-        self.speech_end = r'(?::\s*I move:|[:—-])\s*(?P<speech>.*)'
-        # Compile all regex patterns
-        self.compile_patterns()
+        self.patterns = self._initialize_patterns()
 
-    def compile_patterns(self):
-        """Compile all regex patterns"""
-        # The Speaker/President patterns
-        self.speaker_role = re.compile(
-            r'^(?P<speaker>The\s+(?:DEPUTY\s+|ACTING\s+)?(?:SPEAKER|PRESIDENT|CHAIR))'
-            r'(?:\s*\([^)]+\))*\s*' + self.speech_end
-        )
-        # Regular name patterns
-        self.speaker_name = re.compile(
-            r'^(?P<speaker>' + self.honorifics + r'\s+[A-Z][A-Za-z\-]+)'
-            r'(?:\s*\([^)]+\))*\s*' + self.speech_end
-        )
-        # Complex name with role pattern
-        self.speaker_name_with_roles = re.compile(
-            r'^(?P<speaker>' + self.first_name + r'(?:\-' + self.first_name + r')?\s+' + self.last_name_caps + ')'
-            r'(?:\s*' + self.electorate + r')?'
-            r'(?:\s*\-\s*' + self.role + r')*'
-            r'(?:\s*' + self.time_stamp + r')?\s*' + self.speech_end
-        )
-        # Mixed case patterns (Tim McCURDY, Dennis WOLLERSHEIM) 
-        self.speaker_name_informal = re.compile(
-            r'^(?P<speaker>' + self.first_name + r'\s+' + self.last_name_caps + ')'
-            r'(?:\s*' + self.electorate + r')?'
-            r'(?:\s*' + self.time_stamp + r')?\s*' + self.speech_end
-        )
-        self.speaker_apostrophe = re.compile(
-            r'^(?P<speaker>' + self.first_name + r'\s+D\'[A-Z]+)'
-            r'(?:\s*\([^)]+\))*\s*' + self.speech_end
-        )
+    def _initialize_patterns(self) -> List[SpeakerPatternMatcher]:
+        """Initialize all speaker patterns"""
+        pb = PatternBuilder
+        
+        patterns = [
+            # The Speaker/President pattern
+            SpeakerPatternMatcher(
+                "speaker_role",
+                pb.build_name_pattern(
+                    ['The\\s+(?:DEPUTY\\s+|ACTING\\s+)?(?:SPEAKER|PRESIDENT|CHAIR)'],
+                    [r'\([^)]+\)']
+                )
+            ),
+            
+            # Regular name with honorific
+            SpeakerPatternMatcher(
+                "speaker_name",
+                pb.build_name_pattern(
+                    [pb.HONORIFICS, r'[A-Z][A-Za-z\-]+'],
+                    [r'\([^)]+\)']
+                )
+            ),
+            
+            # Complex name with roles
+            SpeakerPatternMatcher(
+                "speaker_name_with_roles",
+                pb.build_name_pattern(
+                    [
+                        f'{pb.FIRST_NAME}(?:\\-{pb.FIRST_NAME})?',
+                        pb.LAST_NAME_CAPS
+                    ],
+                    [pb.ELECTORATE, f'\\-\\s*{pb.ROLE}', pb.TIME_STAMP]
+                )
+            ),
+            
+            # Mixed case informal name
+            SpeakerPatternMatcher(
+                "speaker_name_informal",
+                pb.build_name_pattern(
+                    [pb.FIRST_NAME, pb.LAST_NAME_CAPS],
+                    [pb.ELECTORATE, pb.TIME_STAMP]
+                )
+            ),
+            
+            # Name with apostrophe
+            SpeakerPatternMatcher(
+                "speaker_apostrophe",
+                pb.build_name_pattern(
+                    [pb.FIRST_NAME, r'D\'[A-Z]+'],
+                    [r'\([^)]+\)']
+                )
+            )
+        ]
+        
+        return patterns
 
-    def find_speaker(self, text):
-        """Find the speaker in the text"""
-        match = None
-        for pattern in [self.speaker_role, 
-                        self.speaker_name, 
-                        self.speaker_name_informal, 
-                        self.speaker_apostrophe]:
-            match = pattern.match(text)
-            if match:
-                return match.group('speaker')
+    def find_speaker(self, text: str) -> Optional[str]:
+        """Find the speaker in the text using all available patterns"""
+        for pattern in self.patterns:
+            if speaker := pattern.match(text):
+                return speaker
         return None
+
+    def get_pattern_matches(self, text: str) -> List[tuple[str, str]]:
+        """Get all pattern matches with their pattern names"""
+        matches = []
+        for pattern in self.patterns:
+            if speaker := pattern.match(text):
+                matches.append((pattern.name, speaker))
+        return matches
