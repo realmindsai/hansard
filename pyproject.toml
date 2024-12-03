@@ -1,7 +1,11 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "hansard"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.0.1"
+description = "A package for parsing Hansard documents"
 authors = [
     { name = "Dennis Wollersheim", email = "dewoller@gmail.com" }
 ]
@@ -9,11 +13,7 @@ dependencies = [
     "pdfminer-six>=20240706",
 ]
 readme = "README.md"
-requires-python = ">= 3.8"
-
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires-python = ">=3.7"
 
 [tool.rye]
 managed = true
@@ -24,3 +24,9 @@ allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/hansard"]
+
+[tool.pytest.ini_options]
+pythonpath = [
+  "src"
+]
+testpaths = ["tests"]

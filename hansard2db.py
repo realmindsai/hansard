@@ -5,13 +5,24 @@ import sys
 import json
 import re
 from datetime import datetime
+from .hansard_pattern_matcher import HansardPatternMatcher
 
 LOG_OUTPUT=sys.stderr
-
+###############################################################################
 class ParliamentParser:
+
     def __init__(self, db_path="parliament.db"):
         self.db_path = db_path
         self.setup_database()
+        self.pattern_matcher = HansardPatternMatcher()
+
+    def _find_speaker(self, text):
+        """Find the speaker in the text"""
+        speaker = self.pattern_matcher.find_speaker(text)
+        if speaker:
+            self.running_current_speaker = speaker
+
+    def _initialise_running_headers(self):
         self.running_section_header = ""
         self.running_page_header_list = []
         self.running_page_header = ""
@@ -19,22 +30,24 @@ class ParliamentParser:
         self.running_external_page = None
         self.non_header_count = 0
         self.last_was_header = False
+        self.running_current_speaker = None
 
     def setup_database(self):
-        """Create the database and tables if they don't exist"""
         with sqlite3.connect(self.db_path) as conn:
             c = conn.cursor()
             c.execute('''CREATE TABLE IF NOT EXISTS texts
                         (id INTEGER PRIMARY KEY,
                          text TEXT,
+                         current_speaker TEXT,
+                         page_header TEXT,
+                         date TEXT,
                          filename TEXT,
                          label TEXT,
                          page_no INTEGER,
                          sequence_id INTEGER,
                          section_header TEXT,
-                         page_header TEXT,
-                         date TEXT,
-                         external_page INTEGER)''')
+                          external_page INTEGER)''')
+            c.execute('delete from texts')
             c.execute('CREATE INDEX IF NOT EXISTS idx_filename ON texts(filename)')
             conn.commit()
 
@@ -43,11 +56,16 @@ class ParliamentParser:
         text = text_obj["text"]
         label = text_obj["label"]
 
+        if text_obj["prov"][0]["bbox"]["t"] >= 734:
+            label = "page_header"
+        
+        self._find_speaker(text)
+
         if label == "section_header":
-            self.running_section_header = text
             self.non_header_count += 1
+            self.running_current_speaker = None
             self.last_was_header = False
-            return False
+            return True
 
         elif label in ["page_header", "page_footer"]:
             self._process_header_text(text)
@@ -55,9 +73,9 @@ class ParliamentParser:
             self.last_was_header = True
             return False
         else:
-            if (self.last_was_header and 
-                text.upper() == text and 
-                not text.isspace() and 
+            if (self.last_was_header and
+                text.upper() == text and
+                not text.isspace() and
                 len(text.strip()) > 0):
                 self.last_was_header = False
                 self._process_header_text(text)
@@ -67,7 +85,7 @@ class ParliamentParser:
                 self.last_was_header = False
                 self.non_header_count += 1
         return True
-
+    
     def _process_header_text(self, text):
         """Process text that should be treated as a header"""
         text = text.strip()
@@ -103,8 +121,8 @@ class ParliamentParser:
             self.running_page_header_list.append(text)
 
     def parse_file(self, file_path):
-        """Parse a JSON file and store texts in database"""
         file_id = Path(file_path).name
+        self._initialise_running_headers()
 
         try:
             with open(file_path, 'r', encoding='utf-8') as f:
@@ -121,24 +139,24 @@ class ParliamentParser:
 
     def store_text(self, text_obj, file_id, sequence_id):
         """Store single text record in database"""
+
+        headers_text = "\n".join(self.running_page_header_list) if self.running_page_header_list else None
         with sqlite3.connect(self.db_path) as conn:
             c = conn.cursor()
-            
-            headers_text = "\n".join(self.running_page_header_list) if self.running_page_header_list else None
-            
             c.execute('''INSERT INTO texts
                         (text, filename, label, page_no, sequence_id,
-                         section_header, page_header, date, external_page)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                     (text_obj["text"],
-                      file_id,
-                      text_obj["label"],
-                      text_obj["prov"][0]["page_no"],
-                      sequence_id,
-                      self.running_section_header,
-                      headers_text,
-                      self.running_date,
-                      self.running_external_page))
+                            section_header, page_header, date, external_page, current_speaker)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                        (text_obj["text"],
+                        file_id,
+                        text_obj["label"],
+                        text_obj["prov"][0]["page_no"],
+                        sequence_id,
+                        self.running_section_header,
+                        headers_text,
+                        self.running_date,
+                        self.running_external_page,
+                        self.running_current_speaker))
             conn.commit()
 
 def process_files(files, args):
