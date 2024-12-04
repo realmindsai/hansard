@@ -158,7 +158,8 @@ class HansardPatternMatcher:
         return matches
 
 def test_specific_cases():
-    test_cases = [
+
+    test_inputs = [
         "Mary-Anne THOMAS (Macedon) (09:39): First speaker",
         "The SPEAKER: First speaker. ",
         "Ms D'AMBROSIO (Mill Park): Second speaker.",
@@ -180,10 +181,10 @@ def test_specific_cases():
         "James Newbury : 118, under which I take personal offence.",
         "The ACTING SPEAKER (Paul Hamer) : What is your point of order?",
         "PaulineRICHARDS (Cranbourne) (10:14): asdf"
-    ]
+   ]
     
     matcher = HansardPatternMatcher()
-    for test in test_cases:
+    for test in test_inputs:
         print(f"\nInput: {test}")
         speaker = matcher.find_speaker(test)
         if speaker:
@@ -193,3 +194,8 @@ def test_specific_cases():
                 print(f"  Matched by: {pattern_name}")
         else:
             print("✗ No speaker found")
+            
+            
+if __name__ == "__main__":
+    test_specific_cases()
+            

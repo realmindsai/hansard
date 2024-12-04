@@ -58,6 +58,7 @@ def test_no_speaker_found(matcher):
 
 def test_single_speaker_extraction(matcher):
     """Test that only one speaker is extracted from each input."""
+
     test_inputs = [
         "Mary-Anne THOMAS (Macedon) (09:39): First speaker",
         "The SPEAKER: First speaker. ",
