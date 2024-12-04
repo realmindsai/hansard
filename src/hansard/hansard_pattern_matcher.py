@@ -18,17 +18,22 @@ class PatternBuilder:
     # Basic building blocks
     HONORIFICS = r'(?:Mr|Mrs|Ms|Dr)'
     TIME_STAMP = r'\(\d{1,2}:\d{2}\)'
-    ELECTORATE = r'\([A-Za-z\s\-]+\)'  # Handles "Ovens Valley"
+    ELECTORATE = r'\([A-Za-z\s\-]+\)'
     ROLE = r'\([A-Za-z\s,\-]+(,\s*[A-Za-z\s\-]+)*\)'
     
-    # Updated name components
-    FIRST_NAME = r'[A-Z][a-zA-Z]+(?:-[A-Z][a-zA-Z]+)*'  # Handles "Tim"
-    LAST_NAME_CAPS = r'[A-Z]+(?:\'[A-Z]+)?'  # Full caps like "SMITH"
-    LAST_NAME_NORMAL = r'[A-Z][a-z]+(?:\'[A-Z][a-z]+)?'  # Normal case like "Smith"
-    LAST_NAME_MIXED = r'(?:[A-Z][a-z]*)?[A-Z]+' # Handles "McCURDY"
+    # Name components with updated patterns
+    FIRST_NAME = r'[A-Z][a-zA-Z]+(?:-[A-Z][a-zA-Z]+)*'  # Handles "Mary-Anne"
+    LAST_NAME_CAPS = r'[A-Z]+(?:\'[A-Z]+)?'  # Full caps
+    LAST_NAME_NORMAL = r'[A-Z][a-z]+(?:\'[A-Z][a-z]+)?'  # Normal case
+    LAST_NAME_MIXED = r'(?:[A-Z][a-z]*)?[A-Z]+'  # Mixed case like "McCURDY"
+    MULTI_CAPS = r'(?:[A-Z][A-Z]+\s*)+' # Multiple caps words like "DE VIETRI"
     
-    # Speech ending with more variations
-    SPEECH_END = r'(?::\s*I move:|[:—-])\s*(?P<speech>.*)'
+    # Speaker role components
+    SPEAKER_PREFIXES = r'(?:ACTING\s+|DEPUTY\s+)?'
+    SPEAKER_ROLES = r'(?:SPEAKER|PRESIDENT|CHAIR)'
+    
+    # Speech ending variations
+    SPEECH_END = r'\s*(?::\s*(?:I move:)?|[：:—-])\s*(?P<speech>.*)?'
 
     @classmethod
     def build_name_pattern(cls, components: List[str], optional_components: List[str] = None) -> str:
@@ -39,7 +44,7 @@ class PatternBuilder:
             for component in optional_components:
                 pattern += f'(?:\\s*{component})?'
                 
-        pattern += '\\s*' + cls.SPEECH_END
+        pattern += cls.SPEECH_END
         return pattern
 
     @classmethod
@@ -70,7 +75,33 @@ class HansardPatternMatcher:
         pb = PatternBuilder
         
         patterns = [
-            # Mixed case surname pattern (e.g., "Tim McCURDY")
+            # Speaker pattern with name in parentheses
+            SpeakerPatternMatcher(
+                "speaker_role_with_name",
+                pb.build_name_pattern(
+                    ['The\\s+' + pb.SPEAKER_PREFIXES + pb.SPEAKER_ROLES],
+                    [r'\([A-Za-z\s\-]+\)']
+                )
+            ),
+            
+            # Basic Speaker/President pattern
+            SpeakerPatternMatcher(
+                "speaker_role",
+                pb.build_name_pattern(
+                    ['The\\s+' + pb.SPEAKER_PREFIXES + pb.SPEAKER_ROLES]
+                )
+            ),
+
+            # Multi-word capitals name (e.g., "DE VIETRI")
+            SpeakerPatternMatcher(
+                "speaker_multi_caps",
+                pb.build_name_pattern(
+                    [pb.FIRST_NAME, pb.MULTI_CAPS],
+                    [pb.ELECTORATE, pb.TIME_STAMP]
+                )
+            ),
+            
+            # Mixed case surname with components
             SpeakerPatternMatcher(
                 "speaker_mixed_case",
                 pb.build_name_pattern(
@@ -78,54 +109,28 @@ class HansardPatternMatcher:
                     [pb.ELECTORATE, pb.TIME_STAMP]
                 )
             ),
-            
-            # Complex name with roles pattern
+
+            # Regular two-part name (e.g., "Jacinta Allan")
             SpeakerPatternMatcher(
-                "speaker_name_with_roles",
+                "speaker_normal_name",
                 pb.build_name_pattern(
-                    [
-                        f'{pb.FIRST_NAME}',
-                        pb.LAST_NAME_CAPS
-                    ],
-                    [
-                        r'\([A-Za-z\s\-]+((?:\s*,\s*[A-Za-z\s\-&]+)*)\)',
-                        pb.TIME_STAMP
-                    ]
+                    [pb.FIRST_NAME, pb.LAST_NAME_NORMAL]
+                )
+            ),
+
+            # No-space name (e.g., "PaulineRICHARDS")
+            SpeakerPatternMatcher(
+                "speaker_no_space",
+                pb.build_name_pattern(
+                    [r'[A-Z][a-z]+[A-Z]+']
                 )
             ),
             
-            # The Speaker/President pattern
+            # Honorific name pattern
             SpeakerPatternMatcher(
-                "speaker_role",
-                pb.build_name_pattern(
-                    ['The\\s+(?:DEPUTY\\s+|ACTING\\s+)?(?:SPEAKER|PRESIDENT|CHAIR)'],
-                    [r'\([^)]+\)']
-                )
-            ),
-            
-            # Regular honorific name pattern
-            SpeakerPatternMatcher(
-                "speaker_name",
+                "speaker_honorific",
                 pb.build_name_pattern(
                     [pb.HONORIFICS, r'[A-Z][A-Za-z\-]+'],
-                    [r'\([^)]+\)']
-                )
-            ),
-            
-            # Mixed case informal name
-            SpeakerPatternMatcher(
-                "speaker_name_informal",
-                pb.build_name_pattern(
-                    [pb.FIRST_NAME, pb.LAST_NAME_CAPS],
-                    [pb.ELECTORATE, pb.TIME_STAMP]
-                )
-            ),
-            
-            # Name with apostrophe
-            SpeakerPatternMatcher(
-                "speaker_apostrophe",
-                pb.build_name_pattern(
-                    [pb.FIRST_NAME, r'D\'[A-Z]+'],
                     [r'\([^)]+\)']
                 )
             )
@@ -137,7 +142,7 @@ class HansardPatternMatcher:
         """Find the speaker in the text using all available patterns"""
         for pattern in self.patterns:
             if speaker := pattern.match(text):
-                return speaker
+                return speaker.strip()
         return None
 
     def get_pattern_matches(self, text: str) -> List[tuple[str, str]]:
@@ -145,21 +150,36 @@ class HansardPatternMatcher:
         matches = []
         for pattern in self.patterns:
             if speaker := pattern.match(text):
-                matches.append((pattern.name, speaker))
+                matches.append((pattern.name, speaker.strip()))
         return matches
 
-# Test the pattern matcher
-if __name__ == "__main__":
+# Test function
+def test_matcher():
     test_cases = [
-        "Tim McCURDY (Ovens Valley) (10:15): My question is",
-        "Mary-Anne THOMAS (Macedon - Leader of the House): Some speech",
-        "Mr SMITH: Another speech",
-        "The SPEAKER: Order!"
+        "Mary-Anne THOMAS (Macedon - Leader of the House, Minister for Health, Minister for Health Infrastructure, Minister for Ambulance Services) (09:39): I move:",
+        "Jacinta Allan : asdf",
+        "The SPEAKER : asdf",
+        "Gabrielle DE VIETRI : asdf",
+        "Gabrielle DE VIETRI (Richmond) (14:25): asdf",
+        "James Newbury : asdf",
+        "The ACTING SPEAKER (Paul Hamer) : asdf",
+        "Tim McCURDY (Ovens Valley) (10:18): asdfs",
+        "PaulineRICHARDS: asdf"
     ]
     
     matcher = HansardPatternMatcher()
+    print("\nTesting all patterns:")
+    print("-" * 50)
+    
     for test in test_cases:
-        matches = matcher.get_pattern_matches(test)
+        
         print(f"\nInput: {test}")
-        for pattern_name, speaker in matches:
-            print(f"Matched by {pattern_name}: {speaker}")
+        matches = matcher.get_pattern_matches(test)
+        if matches:
+            for pattern_name, speaker in matches:
+                print(f"✓ Matched by {pattern_name}: {speaker}")
+        else:
+            print("✗ No match found")
+
+if __name__ == "__main__":
+    test_matcher()
