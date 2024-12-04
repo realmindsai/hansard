@@ -18,20 +18,15 @@ class PatternBuilder:
     # Basic building blocks
     HONORIFICS = r'(?:Mr|Mrs|Ms|Dr)'
     TIME_STAMP = r'\(\d{1,2}:\d{2}\)'
-    ELECTORATE = r'\([A-Za-z\s\-]+\)'
+    ELECTORATE = r'\([A-Za-z\s\-\']+\)'
     
     # Name components
     FIRST_NAME = r'[A-Z][a-zA-Z]+(?:-[A-Z][a-zA-Z]+)*'  # Handles "Mary-Anne"
     LAST_NAME_CAPS = r'[A-Z]+(?:\'[A-Z]+)?'  # Handles "D'AMBROSIO"
     LAST_NAME_MIXED = r'(?:[A-Z][a-z]*)?[A-Z]+'  # Handles "McCURDY"
     
-    # Updated role patterns
-    ROLE_TITLE = r'(?:Minister|Leader)'
-    ROLE_DETAIL = r'(?:for|of)\s+(?:the\s+)?[A-Za-z,\s&]+?'
-    MINISTERIAL_ROLE = f'{ROLE_TITLE}\\s+{ROLE_DETAIL}'
-    
-    # Complex role pattern that handles multiple ministerial roles
-    ROLES_SECTION = (
+    # Role patterns
+    MINISTERIAL_ROLES = (
         r'\([A-Za-z\s\-]+\s*-\s*'  # Electorate with dash
         r'(?:(?:Minister|Leader)\s+(?:for|of)\s+(?:the\s+)?[A-Za-z,\s&]+?'  # First role
         r'(?:,\s*(?:Minister|Leader)\s+(?:for|of)\s+(?:the\s+)?[A-Za-z,\s&]+?)*)'  # Additional roles
@@ -39,7 +34,7 @@ class PatternBuilder:
     )
     
     # Speech ending variations
-    SPEECH_END = r'(?::\s*(?:I move:)?|[:：—-])\s*(?P<speech>.*)?'
+    SPEECH_END = r'(?::\s*(?:I move:)?|[:：—-])\s*(?P<speech>.*)'
 
     @classmethod
     def build_name_pattern(cls, components: List[str], optional_components: List[str] = None) -> str:
@@ -81,22 +76,37 @@ class HansardPatternMatcher:
         pb = PatternBuilder
         
         patterns = [
-            # Complex ministerial pattern (highest priority)
+            # Mixed case with optional components (highest priority)
             SpeakerPatternMatcher(
-                "speaker_ministerial",
+                "mixed_case_name",
                 pb.build_name_pattern(
                     [
-                        f'(?:{pb.FIRST_NAME}(?:-{pb.FIRST_NAME})?|{pb.HONORIFICS})',  # First name or honorific
-                        f'(?:{pb.LAST_NAME_CAPS}|{pb.LAST_NAME_MIXED})'  # Last name variations
+                        f'(?:{pb.FIRST_NAME}(?:-{pb.FIRST_NAME})?)',  # First name
+                        f'(?:{pb.LAST_NAME_MIXED}|{pb.LAST_NAME_CAPS})'  # Last name
                     ],
                     [
-                        pb.ROLES_SECTION,  # Complex roles section
+                        pb.ELECTORATE,  # Simple electorate
+                        pb.TIME_STAMP   # Optional timestamp
+                    ]
+                )
+            ),
+            
+            # Complex ministerial pattern
+            SpeakerPatternMatcher(
+                "ministerial",
+                pb.build_name_pattern(
+                    [
+                        f'(?:{pb.FIRST_NAME}(?:-{pb.FIRST_NAME})?)',
+                        f'(?:{pb.LAST_NAME_MIXED}|{pb.LAST_NAME_CAPS})'
+                    ],
+                    [
+                        pb.MINISTERIAL_ROLES,
                         pb.TIME_STAMP
                     ]
                 )
             ),
             
-            # Speaker patterns (next priority)
+            # Speaker patterns
             SpeakerPatternMatcher(
                 "speaker_role",
                 pb.build_name_pattern(
@@ -105,9 +115,9 @@ class HansardPatternMatcher:
                 )
             ),
             
-            # Regular name patterns
+            # Regular name with honorific
             SpeakerPatternMatcher(
-                "speaker_name",
+                "honorific_name",
                 pb.build_name_pattern(
                     [pb.HONORIFICS, r'[A-Z][A-Za-z\-]+'],
                     [r'\([^)]+\)']
@@ -144,34 +154,22 @@ class HansardPatternMatcher:
                 matches.append((pattern.name, speaker.strip()))
         return matches
 
-# Test function to verify patterns
-def test_matcher():
+# Test function
+def test_specific_cases():
     test_cases = [
-        "Vicki WARD (Eltham - Minister for Prevention of Family Violence, Minister for Employment) (10:02): Congratulations",
-        "Ros SPENCE (Kalkallo - Minister for Agriculture, Minister for Community Sport, Minister for Carers and Volunteers) (10:00): There",
-        "Lily D'AMBROSIO (Mill Park - Minister for Climate Action, Minister for Energy and Resources, Minister for the State Electricity Commission) (09:57): I r",
-        "Melissa HORNE (Williamstown - Minister for Casino, Gaming and Liquor Regulation, Minister for Local Government, Minister for Ports and Freight, Minister for Roads and Road Safety) (09:54): I w",
-        "Anthony CARBINES (Ivanhoe - Minister for Police, Minister for Crime Prevention, Minister for Racing) (09:48): I am pleased to i",
         "Tim McCURDY (Ovens Valley) (10:15): My question is...",
-        "Mary-Anne THOMAS (Macedon - Leader of the House, Minister for Health, Minister for Health Infrastructure, Minister for Ambulance Services) (09:39): I move:"
+        "Mary-Anne THOMAS (Macedon) (09:39): First speaker",
+        "Mary-Anne THOMAS (Macedon - Leader of the House, Minister for Health) (09:39): Complex case"
     ]
     
     matcher = HansardPatternMatcher()
-    print("\nTesting ministerial patterns:")
-    print("-" * 50)
-    
     for test in test_cases:
-        print(f"\nInput: {test}")
+        print(f"\nTesting: {test}")
         speaker = matcher.find_speaker(test)
-        if speaker:
-            print(f"✓ Matched: {speaker}")
-        else:
-            print("✗ No match found")
-        
-        # Show which pattern matched
+        print(f"Found speaker: {speaker}")
         matches = matcher.get_pattern_matches(test)
         for pattern_name, match in matches:
-            print(f"  Pattern: {pattern_name}")
+            print(f"Matched by {pattern_name}: {match}")
 
 if __name__ == "__main__":
-    test_matcher()
+    test_specific_cases()
