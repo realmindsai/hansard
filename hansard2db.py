@@ -6,6 +6,7 @@ import json
 import re
 from datetime import datetime
 from src.hansard.hansard_pattern_matcher import HansardPatternMatcher
+from tqdm import tqdm
 
 LOG_OUTPUT=sys.stderr
 ###############################################################################
@@ -127,7 +128,7 @@ class ParliamentParser:
         try:
             with open(file_path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-                for sequence_id, text_obj in enumerate(data.get('texts', []), 1):
+                for sequence_id, text_obj in tqdm( enumerate(data.get('texts', []), 1)):
                     if self.update_running_headers(text_obj):
                         self.store_text(text_obj, file_id, sequence_id)
             print(f"Successfully processed {file_path}", file=LOG_OUTPUT)

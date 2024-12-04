@@ -11,6 +11,7 @@ authors = [
 ]
 dependencies = [
     "pdfminer-six>=20240706",
+    "tqdm>=4.67.1",
 ]
 readme = "README.md"
 requires-python = ">=3.7"

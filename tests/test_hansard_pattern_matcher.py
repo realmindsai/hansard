@@ -48,6 +48,7 @@ def test_no_speaker_found(matcher):
         "Regular text without speaker",
         "12:30 PM - Meeting started",
         "(Something in parentheses)",
+        "QUESTIONS WITHOUT NOTICE AND MINISTERS STATEMENTS",
     ]
 
     for input_text in test_cases:
