@@ -60,10 +60,19 @@ def test_single_speaker_extraction(matcher):
     """Test that only one speaker is extracted from each input."""
     test_inputs = [
         "Mary-Anne THOMAS (Macedon) (09:39): First speaker",
-        "The SPEAKER: First speaker. Ms D'AMBROSIO (Mill Park): Second speaker.",
-        "Dr READ: First speaker. Tim McCURDY (Ovens Valley): Second speaker."
+        "The SPEAKER: First speaker. ",
+        "Ms D'AMBROSIO (Mill Park): Second speaker.",
+        "Dr READ: First speaker",
+        "Tim McCURDY (Ovens Valley): Second speaker.",
+       "Vicki WARD (Eltham - Minister for Prevention of Family Violence, Minister for Employment) (10:02): Congratulations",
+        "Ros SPENCE (Kalkallo - Minister for Agriculture, Minister for Community Sport, Minister for Carers and Volunteers) (10:00): There",
+        "Lily D'AMBROSIO (Mill Park - Minister for Climate Action, Minister for Energy and Resources, Minister for the State Electricity Commission) (09:57): I r",
+        "Melissa HORNE (Williamstown - Minister for Casino, Gaming and Liquor Regulation, Minister for Local Government, Minister for Ports and Freight, Minister for Roads and Road Safety) (09:54): I w",
+        "Anthony CARBINES (Ivanhoe - Minister for Police, Minister for Crime Prevention, Minister for Racing) (09:48): I am pleased to i",
+        "Mary-Anne THOMAS (Macedon - Leader of the House, Minister for Health, Minister for Health Infrastructure, Minister for Ambulance Services) (09:39): I move:"
+         
     ]
 
     for input_text in test_inputs:
         speaker = matcher.find_speaker(input_text)
-        assert speaker is not None, "No speaker found"
+        assert speaker is not None, f"No speaker found {input_text}"
