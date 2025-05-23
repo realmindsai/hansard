@@ -5,7 +5,7 @@ import sys
 import json
 import re
 from datetime import datetime
-from src.hansard.hansard_pattern_matcher import HansardPatternMatcher
+from src.hansard.improved_hansard_pattern_matcher import HansardPatternMatcher
 from tqdm import tqdm
 import llm
 
@@ -17,7 +17,7 @@ class ParliamentParser:
         self.db_path = db_path
         self.setup_database()
         self.pattern_matcher = HansardPatternMatcher()
-        self.model = llm.get_model("qwen2.5:7b")
+        self.model = llm.get_model("mlx-community/phi-4-4bit")
 
     def _find_speaker(self, text):
         """Find the speaker in the text"""
@@ -38,9 +38,8 @@ class ParliamentParser:
         self.last_text = None
     
     def _is_likely_speech(self, last_text, text):
-        """Check if text is likely to be a speech"""
-        response = self.model.prompt(
-            f"""You are an expert in English parliamentary proceedings, and English grammar in general.
+        """Check if text is likely to be a speech and store the decision in the database"""
+        prompt = f"""You are an expert in English parliamentary proceedings, and English grammar in general.
              The following are 2 pieces of text, from parliamentary proceedings.  
             Your job is to determine if the potential sentence continuation
             is a logical continuation of the sentence of the text, or if it is in fact a section header.  
@@ -54,15 +53,28 @@ class ParliamentParser:
             </potential_sentence_continuation>
             Is the potential_sentence_continuation a continuation of the sentence in the previous text? Answer with YES or NO only: 
             {text}"""
-            )
-        rv = "YES" in response.text().upper()
-        if rv:
-            print(f"--------------------------\n{response.text()}:{last_text}\n{text}")
-        return  rv
+            
+        response = self.model.prompt(prompt)
+        response_text = response.text().strip()
+        is_speech = "YES" in response_text.upper()
+        
+        # Store the decision in the database
+        with sqlite3.connect(self.db_path) as conn:
+            c = conn.cursor()
+            c.execute('''INSERT INTO llm_decisions
+                        (last_text, current_text, prompt, response, is_speech)
+                        VALUES (?, ?, ?, ?, ?)''',
+                        (last_text, text, prompt, response_text, is_speech))
+            conn.commit()
+            
+        if is_speech:
+            print(f"--------------------------\n{response_text}:{last_text}\n{text}")
+        return is_speech
 
     def setup_database(self):
         with sqlite3.connect(self.db_path) as conn:
             c = conn.cursor()
+            # Create main texts table
             c.execute('''CREATE TABLE IF NOT EXISTS texts
                         (id INTEGER PRIMARY KEY,
                          text TEXT,
@@ -75,8 +87,20 @@ class ParliamentParser:
                          sequence_id INTEGER,
                          section_header TEXT,
                           external_page INTEGER)''')
-            c.execute('delete from texts')
+            
+            # Create table for LLM decisions
+            c.execute('''CREATE TABLE IF NOT EXISTS llm_decisions
+                        (id INTEGER PRIMARY KEY,
+                         last_text TEXT,
+                         current_text TEXT,
+                         prompt TEXT,
+                         response TEXT,
+                         is_speech BOOLEAN,
+                         timestamp DATETIME DEFAULT CURRENT_TIMESTAMP)''')
+            
+            c.execute('DELETE FROM texts')
             c.execute('CREATE INDEX IF NOT EXISTS idx_filename ON texts(filename)')
+            c.execute('CREATE INDEX IF NOT EXISTS idx_is_speech ON llm_decisions(is_speech)')
             conn.commit()
 
     def update_running_headers(self, text_obj):
@@ -94,7 +118,7 @@ class ParliamentParser:
             return True
  
         if label == "section_header":
-            if text == text.upper() or not self._is_likely_speech( self.last_text, text ):
+            if text == text.upper() or not self._is_likely_speech(self.last_text, text):
                 self.non_header_count += 1
                 self.running_current_speaker = None
                 self.last_was_header = False
