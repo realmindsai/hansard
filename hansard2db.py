@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from src.hansard.hansard_pattern_matcher import HansardPatternMatcher
 from tqdm import tqdm
+import llm
 
 LOG_OUTPUT=sys.stderr
 ###############################################################################
@@ -16,12 +17,14 @@ class ParliamentParser:
         self.db_path = db_path
         self.setup_database()
         self.pattern_matcher = HansardPatternMatcher()
+        self.model = llm.get_model("qwen2.5:7b")
 
     def _find_speaker(self, text):
         """Find the speaker in the text"""
         speaker = self.pattern_matcher.find_speaker(text)
         if speaker:
             self.running_current_speaker = speaker
+        return speaker
 
     def _initialise_running_headers(self):
         self.running_section_header = ""
@@ -32,6 +35,30 @@ class ParliamentParser:
         self.non_header_count = 0
         self.last_was_header = False
         self.running_current_speaker = None
+        self.last_text = None
+    
+    def _is_likely_speech(self, last_text, text):
+        """Check if text is likely to be a speech"""
+        response = self.model.prompt(
+            f"""You are an expert in English parliamentary proceedings, and English grammar in general.
+             The following are 2 pieces of text, from parliamentary proceedings.  
+            Your job is to determine if the potential sentence continuation
+            is a logical continuation of the sentence of the text, or if it is in fact a section header.  
+            It is likely a section header if the previous sentence finishes, 
+            and there is no grammatical sense having the potential sentence continuation appended to it.
+            <text>
+            {last_text}
+            </text>
+             <potential_sentence_continuation>
+            {text}
+            </potential_sentence_continuation>
+            Is the potential_sentence_continuation a continuation of the sentence in the previous text? Answer with YES or NO only: 
+            {text}"""
+            )
+        rv = "YES" in response.text().upper()
+        if rv:
+            print(f"--------------------------\n{response.text()}:{last_text}\n{text}")
+        return  rv
 
     def setup_database(self):
         with sqlite3.connect(self.db_path) as conn:
@@ -57,16 +84,21 @@ class ParliamentParser:
         text = text_obj["text"]
         label = text_obj["label"]
 
-        if text_obj["prov"][0]["bbox"]["t"] >= 734:
-            label = "page_header"
+        # if text_obj["prov"][0]["bbox"]["t"] >= 734:
+        #     label = "page_header"
         
-        self._find_speaker(text)
-
-        if label == "section_header":
-            self.non_header_count += 1
-            self.running_current_speaker = None
+        speaker = self._find_speaker(text)
+        if speaker:
             self.last_was_header = False
+            self.non_header_count += 1
             return True
+ 
+        if label == "section_header":
+            if text == text.upper() or not self._is_likely_speech( self.last_text, text ):
+                self.non_header_count += 1
+                self.running_current_speaker = None
+                self.last_was_header = False
+                return True
 
         elif label in ["page_header", "page_footer"]:
             self._process_header_text(text)
@@ -76,9 +108,8 @@ class ParliamentParser:
         else:
             if (self.last_was_header and
                 text.upper() == text and
-                not text.isspace() and
                 len(text.strip()) > 0):
-                self.last_was_header = False
+                self.last_was_header = True
                 self._process_header_text(text)
                 return False
             else:
@@ -128,8 +159,10 @@ class ParliamentParser:
         try:
             with open(file_path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-                for sequence_id, text_obj in tqdm( enumerate(data.get('texts', []), 1)):
+                # for sequence_id, text_obj in tqdm( enumerate(data.get('texts', []), 1)):
+                for sequence_id, text_obj in enumerate(data.get('texts', []), 1):
                     if self.update_running_headers(text_obj):
+                        self.last_text = text_obj["text"]
                         self.store_text(text_obj, file_id, sequence_id)
             print(f"Successfully processed {file_path}", file=LOG_OUTPUT)
             return True
