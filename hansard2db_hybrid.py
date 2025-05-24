@@ -19,7 +19,7 @@ class ParliamentParser:
         self.use_hybrid = use_hybrid
         self.setup_database()
         self.pattern_matcher = HansardPatternMatcher()
-        self.model = llm.get_model("mlx-community/phi-4-4bit")
+        self.model = llm.get_model("qwen2.5:7b")
         # Statistics tracking
         self.rule_decisions = 0
         self.llm_decisions = 0
@@ -206,6 +206,14 @@ class ParliamentParser:
                          section_header TEXT,
                          external_page INTEGER)''')
             
+            # Create processed_files table to track which files have been processed
+            c.execute('''CREATE TABLE IF NOT EXISTS processed_files
+                        (id INTEGER PRIMARY KEY,
+                         filename TEXT UNIQUE,
+                         processed_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+                         record_count INTEGER,
+                         processing_time REAL)''')
+            
             # Check if llm_decisions table exists
             c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='llm_decisions'")
             table_exists = c.fetchone() is not None
@@ -255,6 +263,23 @@ class ParliamentParser:
             except sqlite3.OperationalError:
                 print("Warning: Could not create index on rule_based column")
                 
+            conn.commit()
+
+    def check_if_processed(self, filename):
+        """Check if a file has already been processed"""
+        with sqlite3.connect(self.db_path) as conn:
+            c = conn.cursor()
+            c.execute("SELECT filename FROM processed_files WHERE filename = ?", (filename,))
+            return c.fetchone() is not None
+
+    def mark_as_processed(self, filename, record_count, processing_time):
+        """Mark a file as processed"""
+        with sqlite3.connect(self.db_path) as conn:
+            c = conn.cursor()
+            c.execute('''INSERT OR REPLACE INTO processed_files 
+                        (filename, record_count, processing_time, processed_date) 
+                        VALUES (?, ?, ?, CURRENT_TIMESTAMP)''', 
+                        (filename, record_count, processing_time))
             conn.commit()
 
     def update_running_headers(self, text_obj):
@@ -330,8 +355,25 @@ class ParliamentParser:
         if text not in self.running_page_header_list:
             self.running_page_header_list.append(text)
 
-    def parse_file(self, file_path):
+    def parse_file(self, file_path, force=False):
+        """
+        Parse a file and store its contents in the database.
+        
+        Args:
+            file_path: Path to the JSON file
+            force: If True, process the file even if it has been processed before
+            
+        Returns:
+            bool: True if successful, False otherwise
+            int: Number of records processed
+        """
         file_id = Path(file_path).name
+        
+        # Check if file has already been processed
+        if not force and self.check_if_processed(file_id):
+            print(f"Skipping {file_id} (already processed)", file=LOG_OUTPUT)
+            return True, 0
+        
         self._initialise_running_headers()
         
         # Reset statistics for this file
@@ -339,6 +381,9 @@ class ParliamentParser:
         self.llm_decisions = 0
         self.speech_decisions = 0
         self.header_decisions = 0
+        record_count = 0
+        
+        start_time = time.time()
 
         try:
             with open(file_path, 'r', encoding='utf-8') as f:
@@ -351,9 +396,18 @@ class ParliamentParser:
                     if self.update_running_headers(text_obj):
                         self.last_text = text_obj["text"]
                         self.store_text(text_obj, file_id, sequence_id)
+                        record_count += 1
+            
+            # Calculate processing time
+            processing_time = time.time() - start_time
+            
+            # Mark file as processed
+            self.mark_as_processed(file_id, record_count, processing_time)
             
             # Report statistics for this file
             print(f"\nFile: {file_path}", file=LOG_OUTPUT)
+            print(f"Records processed: {record_count}", file=LOG_OUTPUT)
+            print(f"Processing time: {processing_time:.2f} seconds", file=LOG_OUTPUT)
             print(f"Total decisions: {self.rule_decisions + self.llm_decisions}", file=LOG_OUTPUT)
             if self.use_hybrid:
                 print(f"Rule-based: {self.rule_decisions}, LLM: {self.llm_decisions}", file=LOG_OUTPUT)
@@ -362,11 +416,11 @@ class ParliamentParser:
                     print(f"Rule efficiency: {rule_percent:.2f}% decisions handled by rules", file=LOG_OUTPUT)
             print(f"Speech (YES): {self.speech_decisions}, Header (NO): {self.header_decisions}", file=LOG_OUTPUT)
             
-            return True
+            return True, record_count
 
         except Exception as e:
             print(f"Error processing {file_path}: {str(e)}", file=LOG_OUTPUT)
-            return False
+            return False, 0
 
     def store_text(self, text_obj, file_id, sequence_id):
         """Store single text record in database"""
@@ -397,19 +451,42 @@ def process_files(files, args):
     failure_count = 0
     total_rule_decisions = 0
     total_llm_decisions = 0
+    total_records_processed = 0
+    
+    # Get list of already processed files if not forcing reprocessing
+    if not args.force:
+        with sqlite3.connect(args.db) as conn:
+            c = conn.cursor()
+            c.execute("SELECT filename FROM processed_files")
+            processed_files = [row[0] for row in c.fetchall()]
+            print(f"Found {len(processed_files)} already processed files", file=LOG_OUTPUT)
+    else:
+        processed_files = []
 
     for file_path in files:
-        if parser.parse_file(file_path):
+        file_id = Path(file_path).name
+        
+        # Skip already processed files unless force is True
+        if not args.force and file_id in processed_files:
+            print(f"Skipping {file_id} (already processed)", file=LOG_OUTPUT)
+            continue
+            
+        success, record_count = parser.parse_file(file_path, force=args.force)
+        if success:
             success_count += 1
             total_rule_decisions += parser.rule_decisions
             total_llm_decisions += parser.llm_decisions
+            total_records_processed += record_count
         else:
             failure_count += 1
     
     print("\nProcessing complete!", file=LOG_OUTPUT)
     print(f"Successfully processed: {success_count} files", file=LOG_OUTPUT)
+    print(f"Total records processed: {total_records_processed}", file=LOG_OUTPUT)
     if failure_count > 0:
         print(f"Failed to process: {failure_count} files", file=LOG_OUTPUT)
+    if success_count == 0 and not args.force:
+        print("All files were already processed. Use --force to reprocess.", file=LOG_OUTPUT)
     
     # Report overall efficiency
     total_decisions = total_rule_decisions + total_llm_decisions
@@ -419,13 +496,141 @@ def process_files(files, args):
         print(f"Total decisions: {total_decisions}", file=LOG_OUTPUT)
         print(f"Rule-based: {total_rule_decisions}, LLM: {total_llm_decisions}", file=LOG_OUTPUT)
 
+def list_processed_files(db_file):
+    """List all processed files in the database"""
+    print("\nProcessed Files:")
+    with sqlite3.connect(db_file) as conn:
+        c = conn.cursor()
+        # Check if processed_files table exists
+        c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='processed_files'")
+        if c.fetchone() is None:
+            print("No processed_files table found in the database.")
+            # Count distinct filenames in texts table as fallback
+            c.execute("SELECT DISTINCT filename FROM texts")
+            files = c.fetchall()
+            print(f"Found {len(files)} distinct filenames in texts table:")
+            for i, (filename,) in enumerate(files, 1):
+                print(f"  {i}. {filename}")
+            return
+            
+        c.execute("""
+            SELECT filename, processed_date, record_count, processing_time 
+            FROM processed_files 
+            ORDER BY processed_date DESC
+        """)
+        
+        files = c.fetchall()
+        if not files:
+            print("No processed files found in the database.")
+            return
+            
+        print(f"Found {len(files)} processed files:")
+        for i, (filename, processed_date, record_count, processing_time) in enumerate(files, 1):
+            processing_time_str = f"{processing_time:.2f}s" if processing_time else "N/A"
+            print(f"  {i}. {filename} - {processed_date} - {record_count} records - {processing_time_str}")
+
+def analyze_performance(db_file):
+    """Analyze the performance of the hybrid approach"""
+    print("\nAnalyzing hybrid approach performance...")
+    
+    # Connect to the database
+    conn = sqlite3.connect(db_file)
+    c = conn.cursor()
+    
+    # Check if the rule_based column exists
+    c.execute("PRAGMA table_info(llm_decisions)")
+    columns = [column[1] for column in c.fetchall()]
+    has_rule_based = 'rule_based' in columns
+    has_processing_time = 'processing_time' in columns
+    
+    # Get total decisions
+    c.execute("SELECT COUNT(*) FROM llm_decisions")
+    total_count = c.fetchone()[0]
+    
+    if total_count == 0:
+        print("No decisions found in the database.")
+        conn.close()
+        return
+    
+    # Analysis with rule-based column
+    if has_rule_based:
+        # Get counts by rule-based vs LLM
+        c.execute("SELECT COUNT(*) FROM llm_decisions WHERE rule_based = 1")
+        rule_count = c.fetchone()[0]
+        
+        c.execute("SELECT COUNT(*) FROM llm_decisions WHERE rule_based = 0")
+        llm_count = c.fetchone()[0]
+        
+        rule_percent = (rule_count / total_count) * 100 if total_count > 0 else 0
+        llm_percent = (llm_count / total_count) * 100 if total_count > 0 else 0
+        
+        print(f"Total decisions: {total_count}")
+        print(f"Rule-based decisions: {rule_count} ({rule_percent:.2f}%)")
+        print(f"LLM decisions: {llm_count} ({llm_percent:.2f}%)")
+        
+        # Processing time analysis if available
+        if has_processing_time:
+            try:
+                c.execute("SELECT AVG(processing_time) FROM llm_decisions WHERE rule_based = 1 AND processing_time IS NOT NULL")
+                avg_rule_time = c.fetchone()[0] or 0
+                
+                c.execute("SELECT AVG(processing_time) FROM llm_decisions WHERE rule_based = 0 AND processing_time IS NOT NULL")
+                avg_llm_time = c.fetchone()[0] or 0
+                
+                print(f"\nAverage processing time:")
+                print(f"Rule-based decisions: {avg_rule_time:.6f} seconds")
+                print(f"LLM decisions: {avg_llm_time:.2f} seconds")
+                
+                if avg_rule_time > 0 and avg_llm_time > 0:
+                    speedup = avg_llm_time / avg_rule_time
+                    print(f"Speedup factor: {speedup:.2f}x faster with rules")
+                
+                # Estimate time saved
+                if avg_rule_time > 0 and avg_llm_time > 0:
+                    time_saved = rule_count * (avg_llm_time - avg_rule_time)
+                    print(f"Estimated time saved: {time_saved:.2f} seconds ({time_saved/60:.2f} minutes)")
+            except Exception as e:
+                print(f"Error analyzing processing time: {e}")
+    else:
+        print("Database doesn't have rule_based column. Basic analysis only.")
+    
+    # Basic analysis (works without rule_based column)
+    c.execute("SELECT COUNT(*) FROM llm_decisions WHERE is_speech = 1")
+    speech_count = c.fetchone()[0]
+    
+    c.execute("SELECT COUNT(*) FROM llm_decisions WHERE is_speech = 0")
+    header_count = c.fetchone()[0]
+    
+    speech_percent = (speech_count / total_count) * 100 if total_count > 0 else 0
+    header_percent = (header_count / total_count) * 100 if total_count > 0 else 0
+    
+    print(f"\nSpeech (YES) decisions: {speech_count} ({speech_percent:.2f}%)")
+    print(f"Header (NO) decisions: {header_count} ({header_percent:.2f}%)")
+    
+    # Show some example decisions
+    print("\nExample YES decisions:")
+    c.execute("SELECT last_text, current_text, response FROM llm_decisions WHERE is_speech = 1 LIMIT 3")
+    for last_text, current_text, response in c.fetchall():
+        print(f"  Previous: \"{last_text}\"")
+        print(f"  Current: \"{current_text}\"")
+        print(f"  Response: {response}\n")
+    
+    print("Example NO decisions:")
+    c.execute("SELECT last_text, current_text, response FROM llm_decisions WHERE is_speech = 0 LIMIT 3")
+    for last_text, current_text, response in c.fetchall():
+        print(f"  Previous: \"{last_text}\"")
+        print(f"  Current: \"{current_text}\"")
+        print(f"  Response: {response}\n")
+    
+    conn.close()
+
 def main():
     parser = argparse.ArgumentParser(
         description='Parse parliamentary proceedings JSON and store in SQLite database'
     )
     parser.add_argument(
         'files',
-        nargs='+',
+        nargs='*',
         help='One or more JSON files to process'
     )
     parser.add_argument(
@@ -438,9 +643,32 @@ def main():
         action='store_true',
         help='Disable hybrid approach and use LLM for all decisions'
     )
+    parser.add_argument(
+        '--force',
+        action='store_true',
+        help='Force reprocessing of files even if they have been processed before'
+    )
+    parser.add_argument(
+        '--list',
+        action='store_true',
+        help='List processed files'
+    )
+    parser.add_argument(
+        '--analyze',
+        action='store_true',
+        help='Analyze hybrid approach performance'
+    )
 
     args = parser.parse_args()
-    process_files(args.files, args)
+    
+    if args.list:
+        list_processed_files(args.db)
+    
+    if args.analyze:
+        analyze_performance(args.db)
+        
+    if args.files:
+        process_files(args.files, args)
 
 if __name__ == "__main__":
     main()
