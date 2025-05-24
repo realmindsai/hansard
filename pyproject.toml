@@ -13,13 +13,20 @@ dependencies = [
     "pdfminer-six>=20240706",
     "tqdm>=4.67.1",
     "llm>=0.19",
+    "click>=8.0.0",
 ]
 readme = "README.md"
 requires-python = ">=3.7"
 
+[project.scripts]
+hansard = "hansard.cli.main:cli"
+
 [tool.rye]
 managed = true
-dev-dependencies = []
+dev-dependencies = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+]
 
 [tool.hatch.metadata]
 allow-direct-references = true
@@ -32,3 +39,4 @@ pythonpath = [
   "src"
 ]
 testpaths = ["tests"]
+addopts = "--cov=hansard --cov-report=html --cov-report=term-missing"
