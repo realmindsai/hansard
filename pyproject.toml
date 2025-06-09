@@ -16,7 +16,7 @@ dependencies = [
     "click>=8.0.0",
 ]
 readme = "README.md"
-requires-python = ">=3.7"
+requires-python = ">=3.9"
 
 [project.scripts]
 hansard = "hansard.cli.main:cli"
