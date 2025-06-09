@@ -24,6 +24,12 @@ class DecisionEngine:
         try:
             return llm.get_model(model_name)
         except Exception as e:
+            models = llm.get_models()
+
+            for model in models:
+                print(f"{model.model_id}")
+                if hasattr(model, 'aliases') and model.aliases:
+                    print(f"  Aliases: {', '.join(model.aliases)}")
             raise LLMError(f"Failed to initialize LLM model {model_name}: {e}")
     
     def is_likely_speech(self, last_text: Optional[str], current_text: str) -> bool:

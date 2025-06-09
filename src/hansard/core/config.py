@@ -14,7 +14,7 @@ class Config:
     db_path: str = "parliament_hansard.db"
     
     # LLM settings
-    llm_model: str = "mlx-community/phi-4-4bit"
+    llm_model: str = "qwen3:4b"
     use_hybrid: bool = True
     
     # Processing settings
