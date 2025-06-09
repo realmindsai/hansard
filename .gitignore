@@ -10,6 +10,8 @@ wheels/
 .venv
 hansard_*/
 data/
+
+convert_pdf_to_text
 *json
 *csv
 *md
@@ -19,4 +21,6 @@ data/
 
 .DS_Store
 .coverage*
+
+
 
