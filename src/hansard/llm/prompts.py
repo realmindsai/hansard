@@ -25,12 +25,32 @@ class PromptTemplates:
             {current_text}"""
     
     @staticmethod
+    def _clean_response(response: str) -> str:
+        """Clean LLM response by removing thinking tags and extracting answer."""
+        # Remove <think>...</think> blocks
+        import re
+        
+        # Remove thinking blocks
+        cleaned = re.sub(r'<think>.*?</think>', '', response, flags=re.DOTALL)
+        
+        # Remove any remaining XML-like tags
+        cleaned = re.sub(r'<[^>]+>', '', cleaned)
+        
+        # Clean up whitespace
+        cleaned = cleaned.strip()
+        
+        return cleaned.upper()
+    
+    @staticmethod
     def validate_response(response: str) -> bool:
         """Validate LLM response format."""
-        response_clean = response.strip().upper()
-        return "YES" in response_clean or "NO" in response_clean
+        # Clean up response before validation
+        cleaned_response = PromptTemplates._clean_response(response)
+        return "YES" in cleaned_response or "NO" in cleaned_response
     
     @staticmethod
     def extract_decision(response: str) -> bool:
         """Extract boolean decision from LLM response."""
-        return "YES" in response.strip().upper()
+        # Clean up response by removing thinking tags and extracting actual answer
+        cleaned_response = PromptTemplates._clean_response(response)
+        return "YES" in cleaned_response.strip().upper()
