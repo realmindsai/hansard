@@ -9,20 +9,19 @@ class PromptTemplates:
     @staticmethod
     def speech_continuation_prompt(last_text: str, current_text: str) -> str:
         """Create prompt for determining if text is speech continuation."""
-        return f"""You are an expert in English parliamentary proceedings, and English grammar in general.
-             The following are 2 pieces of text, from parliamentary proceedings.  
-            Your job is to determine if the potential sentence continuation
-            is a logical continuation of the sentence of the text, or if it is in fact a section header.  
-            It is likely a section header if the previous sentence finishes, 
-            and there is no grammatical sense having the potential sentence continuation appended to it.
-            <text>
+        return f"""You are an expert in English parliamentary proceedings (handard), and English grammar in general.
+             The following are 2 pieces of hansard text, one from the of the previous page, another from the top of the next page
+            Your job is to determine if the text from the top of the next page is a section header, ie, does it signal the end of the speech on the previous page?
+            It is likely a section header if the previous sentence finishes, and there is no grammatical or logical sense having the next page text appended to it, as part of the flow of a hansard speech.
+            It is unlikely to be a section header if there a logical or grammatical continuation with the text from the previous page
+            <previous_page_text>
             {last_text}
-            </text>
-             <potential_sentence_continuation>
+            </previous_page_text>
+             <next_page_text>
             {current_text}
-            </potential_sentence_continuation>
-            Is the potential_sentence_continuation a continuation of the sentence in the previous text? Answer with YES or NO only: 
-            {current_text}"""
+            </next_page_text>
+            Is the next_page_text a break from the sentence in the previous_page_text ie, it it likely the start of a new section? Answer with YES or NO only: 
+            """
     
     @staticmethod
     def validate_response(response: str) -> bool:
