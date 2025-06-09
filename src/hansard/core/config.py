@@ -11,7 +11,7 @@ class Config:
     """Configuration settings for hansard processing."""
     
     # Database settings
-    db_path: str = "parliament.db"
+    db_path: str = "parliament_hansard.db"
     
     # LLM settings
     llm_model: str = "mlx-community/phi-4-4bit"
