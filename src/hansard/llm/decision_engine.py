@@ -13,7 +13,7 @@ from ..utils.statistics import ProcessingStats
 class DecisionEngine:
     """Hybrid rule-based and LLM decision engine."""
     
-    def __init__(self, use_hybrid: bool = True, model_name: str = "qwen2.5:7b"):
+    def __init__(self, use_hybrid: bool = True, model_name: str = "qwen3:14b"):
         self.use_hybrid = use_hybrid
         self.rule_engine = RuleEngine() if use_hybrid else None
         self.model = self._initialize_model(model_name)

@@ -9,8 +9,6 @@ from src.hansard.core.config import Config
 from src.hansard.cli.batch_processor import BatchProcessor
 from src.hansard.cli.analyzers import PerformanceAnalyzer, FileListAnalyzer
 
-<<<<<<< HEAD
-=======
 # For PDF conversion
 from pdfminer.pdfinterp import PDFResourceManager, PDFPageInterpreter
 from pdfminer.converter import TextConverter
@@ -285,7 +283,7 @@ def process_files(files, args):
         print(f"Successfully processed: {success_count} files", file=LOG_OUTPUT)
         if failure_count > 0:
             print(f"Failed to process: {failure_count} files", file=LOG_OUTPUT)
->>>>>>> 2d506f4 (🎉 Revamped Code and Added Patterns! 🚀)
+
 
 def main():
     """Main entry point maintaining backward compatibility."""
