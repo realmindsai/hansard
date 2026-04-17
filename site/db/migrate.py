@@ -9,6 +9,7 @@ Defaults:
     --batch-size   5000
 """
 
+import os
 import sqlite3
 import sys
 import time
@@ -17,7 +18,10 @@ import click
 import psycopg2
 import psycopg2.extras
 
-POSTGRES_DSN = "host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev"
+POSTGRES_DSN = os.environ.get(
+    "HANSARD_PG_DSN",
+    "host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev"
+)
 
 SQLITE_COLS = [
     "text",
@@ -88,88 +92,98 @@ def migrate(sqlite_path: str, batch_size: int) -> None:
     pg_conn.autocommit = False
     pg_cur = pg_conn.cursor()
 
-    # ------------------------------------------------------------------
-    # TRUNCATE (cascade clears chunks too)
-    # ------------------------------------------------------------------
-    click.echo("Truncating speeches, speakers, chunks (CASCADE) …")
-    pg_cur.execute("TRUNCATE TABLE speeches, speakers, chunks CASCADE")
-    pg_conn.commit()
-
-    # ------------------------------------------------------------------
-    # Count source rows
-    # ------------------------------------------------------------------
-    total_rows: int = sqlite_conn.execute("SELECT count(*) FROM texts").fetchone()[0]
-    click.echo(f"Source rows in SQLite texts: {total_rows:,}")
-
-    # ------------------------------------------------------------------
-    # Migrate in batches
-    # ------------------------------------------------------------------
-    col_list = ", ".join(SQLITE_COLS)
-    select_sql = f"SELECT {col_list} FROM texts ORDER BY rowid"
-
-    sqlite_cur = sqlite_conn.execute(select_sql)
-    inserted = 0
-    batch_num = 0
-
-    while True:
-        rows = sqlite_cur.fetchmany(batch_size)
-        if not rows:
-            break
-
-        batch_num += 1
-        # Map: current_speaker → speaker (second column)
-        values = [
-            (
-                row["text"],
-                row["current_speaker"],  # → speaker
-                row["date"],
-                row["section_header"],
-                row["page_header"],
-                row["filename"],
-                row["page_no"],
-                row["sequence_id"],
-                row["label"],
-                row["external_page"],
-            )
-            for row in rows
-        ]
-
-        psycopg2.extras.execute_values(pg_cur, INSERT_SPEECH_SQL, values, page_size=batch_size)
-        inserted += len(values)
+    try:
+        # ------------------------------------------------------------------
+        # TRUNCATE (cascade clears chunks too)
+        # ------------------------------------------------------------------
+        click.echo("Truncating speeches, speakers, chunks (CASCADE) …")
+        pg_cur.execute("TRUNCATE TABLE speeches, speakers, chunks CASCADE")
         pg_conn.commit()
 
-        pct = inserted / total_rows * 100
-        click.echo(
-            f"  batch {batch_num:4d} | inserted {inserted:>9,} / {total_rows:,} ({pct:.1f}%)"
-        )
+        # ------------------------------------------------------------------
+        # Count source rows
+        # ------------------------------------------------------------------
+        total_rows: int = sqlite_conn.execute("SELECT count(*) FROM texts").fetchone()[0]
+        click.echo(f"Source rows in SQLite texts: {total_rows:,}")
 
-    click.echo(f"\nAll {inserted:,} speech rows migrated.")
+        # ------------------------------------------------------------------
+        # Migrate in batches
+        # ------------------------------------------------------------------
+        col_list = ", ".join(SQLITE_COLS)
+        select_sql = f"SELECT {col_list} FROM texts ORDER BY rowid"
 
-    # ------------------------------------------------------------------
-    # Build speakers
-    # ------------------------------------------------------------------
-    click.echo("Building speakers table via INSERT … SELECT …")
-    pg_cur.execute(BUILD_SPEAKERS_SQL)
-    pg_conn.commit()
+        sqlite_cur = sqlite_conn.execute(select_sql)
+        inserted = 0
+        batch_num = 0
 
-    # ------------------------------------------------------------------
-    # Final counts
-    # ------------------------------------------------------------------
-    pg_cur.execute("SELECT count(*) FROM speeches")
-    speeches_count: int = pg_cur.fetchone()[0]
+        while True:
+            rows = sqlite_cur.fetchmany(batch_size)
+            if not rows:
+                break
 
-    pg_cur.execute("SELECT count(*) FROM speakers")
-    speakers_count: int = pg_cur.fetchone()[0]
+            batch_num += 1
+            # Map: current_speaker → speaker (second column)
+            values = [
+                (
+                    row["text"],
+                    row["current_speaker"],  # → speaker
+                    row["date"],
+                    row["section_header"],
+                    row["page_header"],
+                    row["filename"],
+                    row["page_no"],
+                    row["sequence_id"],
+                    row["label"],
+                    row["external_page"],
+                )
+                for row in rows
+            ]
 
-    elapsed = time.monotonic() - start
-    click.echo(f"\nFinal row counts:")
-    click.echo(f"  speeches : {speeches_count:>9,}")
-    click.echo(f"  speakers : {speakers_count:>9,}")
-    click.echo(f"\nCompleted in {elapsed:.1f}s")
+            psycopg2.extras.execute_values(pg_cur, INSERT_SPEECH_SQL, values)
+            inserted += len(values)
+            pg_conn.commit()
 
-    pg_cur.close()
-    pg_conn.close()
-    sqlite_conn.close()
+            pct = inserted / total_rows * 100
+            click.echo(
+                f"  batch {batch_num:4d} | inserted {inserted:>9,} / {total_rows:,} ({pct:.1f}%)"
+            )
+
+        click.echo(f"\nAll {inserted:,} speech rows migrated.")
+
+        # ------------------------------------------------------------------
+        # Build speakers
+        # ------------------------------------------------------------------
+        pg_cur.execute("SELECT count(*) FROM speeches WHERE speaker IS NULL OR trim(speaker) = ''")
+        null_count = pg_cur.fetchone()[0]
+        if null_count:
+            click.echo(f"  Warning: {null_count:,} speeches have no speaker (excluded from speakers table)")
+
+        click.echo("Building speakers table via INSERT … SELECT …")
+        pg_cur.execute(BUILD_SPEAKERS_SQL)
+        pg_conn.commit()
+
+        # ------------------------------------------------------------------
+        # Final counts
+        # ------------------------------------------------------------------
+        pg_cur.execute("SELECT count(*) FROM speeches")
+        speeches_count: int = pg_cur.fetchone()[0]
+
+        pg_cur.execute("SELECT count(*) FROM speakers")
+        speakers_count: int = pg_cur.fetchone()[0]
+
+        elapsed = time.monotonic() - start
+        click.echo(f"\nFinal row counts:")
+        click.echo(f"  speeches : {speeches_count:>9,}")
+        click.echo(f"  speakers : {speakers_count:>9,}")
+        click.echo(f"\nCompleted in {elapsed:.1f}s")
+
+        pg_cur.close()
+    except Exception:
+        pg_conn.rollback()
+        raise
+    finally:
+        sqlite_conn.close()
+        pg_conn.close()
 
 
 if __name__ == "__main__":
