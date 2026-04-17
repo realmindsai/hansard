@@ -32,6 +32,8 @@ echo "==> Granting privileges to hansard_svc..."
 sudo -u postgres psql -p "$PGPORT" -d hansard <<'SQL'
 GRANT ALL ON ALL TABLES    IN SCHEMA public TO hansard_svc;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO hansard_svc;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO hansard_svc;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO hansard_svc;
 SQL
 
 echo "Done."

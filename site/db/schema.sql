@@ -47,12 +47,15 @@ CREATE TABLE IF NOT EXISTS chunks (
     chunk_text  TEXT NOT NULL,
     embedding   vector(1024),
     tsv         tsvector GENERATED ALWAYS AS (to_tsvector('english', chunk_text)) STORED,
-    metadata    JSONB DEFAULT '{}'
+    metadata    JSONB DEFAULT '{}',
+    UNIQUE (speech_id, chunk_index)
 );
+
+CREATE INDEX IF NOT EXISTS idx_chunks_speech_id ON chunks (speech_id);
 
 -- HNSW index for fast approximate nearest-neighbour on embeddings
 CREATE INDEX IF NOT EXISTS idx_chunks_embedding
-    ON chunks USING hnsw (embedding vector_cosine_ops);
+    ON chunks USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL;
 
 -- GIN index for full-text search
 CREATE INDEX IF NOT EXISTS idx_chunks_tsv
