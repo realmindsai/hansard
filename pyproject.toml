@@ -46,3 +46,14 @@ pythonpath = [
 ]
 testpaths = ["tests"]
 addopts = "--cov=hansard --cov-report=html --cov-report=term-missing"
+
+[project.optional-dependencies]
+site = [
+    "psycopg2-binary>=2.9",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+    "pytest-cov>=7.1.0",
+]

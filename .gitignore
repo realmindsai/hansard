@@ -17,6 +17,7 @@ convert_pdf_to_text
 *md
 *txt
 *db
+!site/db/
 
 
 .DS_Store
