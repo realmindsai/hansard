@@ -68,3 +68,20 @@ def test_search_post(client):
 def test_search_post_requires_q(client):
     resp = client.post("/search", data={"speaker": ""})
     assert resp.status_code == 422  # missing required field q
+
+
+def test_rag_panel_renders(client):
+    resp = client.get("/ask/panel")
+    assert resp.status_code == 200
+    assert "rag-panel" in resp.text
+
+def test_rag_panel_with_speaker(client):
+    resp = client.get("/ask/panel?speaker=smith")
+    assert resp.status_code == 200
+    assert "smith" in resp.text.lower()
+
+def test_ask_post_returns_stream(client):
+    # Just test it starts — don't wait for full LLM response
+    resp = client.post("/ask", data={"q": "housing policy", "speaker": ""})
+    # Either streams or rate-limited — both are valid responses
+    assert resp.status_code in (200, 429)

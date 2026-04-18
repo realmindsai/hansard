@@ -31,6 +31,9 @@ app.include_router(speakers_router.router)
 from web.app.routers import search as search_router
 app.include_router(search_router.router)
 
+from web.app.routers import rag as rag_router
+app.include_router(rag_router.router)
+
 @app.get("/health")
 def health():
     return JSONResponse({"status": "ok", "db": "ok" if _db_ok else "unavailable"})
