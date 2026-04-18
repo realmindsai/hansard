@@ -96,17 +96,6 @@ def embed(limit: int | None) -> None:
             return
 
         # ------------------------------------------------------------------
-        # Delete existing chunks for these speech_ids (idempotent)
-        # ------------------------------------------------------------------
-        speech_ids = [row[0] for row in speeches]
-        click.echo(f"Deleting existing chunks for {len(speech_ids):,} speech IDs …")
-        pg_cur.execute(
-            "DELETE FROM chunks WHERE speech_id = ANY(%s)",
-            (speech_ids,),
-        )
-        pg_conn.commit()
-
-        # ------------------------------------------------------------------
         # Chunk all speeches
         # ------------------------------------------------------------------
         enc = tiktoken.get_encoding("cl100k_base")
@@ -139,17 +128,29 @@ def embed(limit: int | None) -> None:
             return
 
         # ------------------------------------------------------------------
-        # Embed in batches of EMBED_BATCH, insert, commit every COMMIT_EVERY
+        # Embed in batches of EMBED_BATCH; DELETE + INSERT are atomic per batch.
+        # Commit every COMMIT_EVERY batches so a BGE failure loses at most
+        # COMMIT_EVERY * EMBED_BATCH chunks of work rather than all of them.
         # ------------------------------------------------------------------
         inserted = 0
         batch_num = 0
+        total_batches = (total_chunks + EMBED_BATCH - 1) // EMBED_BATCH
 
         with httpx.Client() as client:
             for batch_start in range(0, total_chunks, EMBED_BATCH):
                 batch = all_chunks[batch_start: batch_start + EMBED_BATCH]
                 texts = [c["chunk_text"] for c in batch]
 
+                # Raises on failure — no partial commit yet, so nothing is lost.
                 embeddings = embed_batch(texts, client)
+
+                # DELETE the rows for this batch's speech_ids, then INSERT —
+                # both happen inside the same open transaction.
+                speech_ids_in_batch = list({c["speech_id"] for c in batch})
+                pg_cur.execute(
+                    "DELETE FROM chunks WHERE speech_id = ANY(%s)",
+                    (speech_ids_in_batch,),
+                )
 
                 rows = [
                     (
@@ -157,7 +158,7 @@ def embed(limit: int | None) -> None:
                         c["chunk_index"],
                         c["chunk_text"],
                         f"[{','.join(str(v) for v in emb)}]",
-                        json.dumps(c["metadata"]),
+                        json.dumps(c["metadata"], default=str),
                     )
                     for c, emb in zip(batch, embeddings)
                 ]
@@ -173,26 +174,27 @@ def embed(limit: int | None) -> None:
                 inserted += len(rows)
                 batch_num += 1
 
+                pct = inserted / total_chunks * 100
+                elapsed = time.monotonic() - start
+                click.echo(
+                    f"  batch {batch_num:4d}/{total_batches} | inserted {inserted:>7,} / {total_chunks:,}"
+                    f" ({pct:.1f}%) | {elapsed:.1f}s"
+                )
+
                 if batch_num % COMMIT_EVERY == 0:
                     pg_conn.commit()
-                    pct = inserted / total_chunks * 100
-                    elapsed = time.monotonic() - start
-                    click.echo(
-                        f"  batch {batch_num:4d} | inserted {inserted:>7,} / {total_chunks:,}"
-                        f" ({pct:.1f}%) | {elapsed:.1f}s"
-                    )
 
         # Final commit for any remainder
         pg_conn.commit()
 
         elapsed = time.monotonic() - start
         click.echo(f"\nDone. Inserted {inserted:,} chunks in {elapsed:.1f}s.")
-        pg_cur.close()
 
     except Exception:
         pg_conn.rollback()
         raise
     finally:
+        pg_cur.close()
         pg_conn.close()
 
 
