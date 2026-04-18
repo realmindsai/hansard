@@ -1,0 +1,11 @@
+{% for r in results %}
+<div class="search-result">
+  <a href="/debate/{{ r.metadata.get('filename', '') | urlencode }}/{{ r.metadata.get('section_header', '') | urlencode }}">
+    <strong>{{ (r.speaker or 'Unknown') | title }}</strong>
+    — {{ r.metadata.get('date', '') }} — {{ r.metadata.get('section_header', '') }}
+  </a>
+  <p>{{ r.chunk_text[:250] }}…</p>
+</div>
+{% else %}
+<p>No results for "{{ query }}".</p>
+{% endfor %}

@@ -50,3 +50,21 @@ def test_speakers_partial_filter(client):
 def test_speaker_profile_404(client):
     resp = client.get("/speaker/nobody-xyzzy-99999")
     assert resp.status_code == 404
+
+
+def test_search_overlay(client):
+    resp = client.get("/search/overlay")
+    assert resp.status_code == 200
+    assert "overlay-panel" in resp.text
+
+
+def test_search_post(client):
+    resp = client.post("/search", data={"q": "housing", "speaker": ""})
+    assert resp.status_code == 200
+    # results or no-results message
+    assert "search-result" in resp.text or "No results" in resp.text
+
+
+def test_search_post_requires_q(client):
+    resp = client.post("/search", data={"speaker": ""})
+    assert resp.status_code == 422  # missing required field q
