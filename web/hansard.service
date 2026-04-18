@@ -1,0 +1,15 @@
+[Unit]
+Description=Victorian Hansard Public Site
+After=network.target postgresql@17-main.service
+
+[Service]
+Type=simple
+User=dewoller
+WorkingDirectory=/tank/code/hansard
+ExecStart=/tank/code/hansard/web/run.sh
+Restart=on-failure
+RestartSec=5s
+Environment=HANSARD_PG_DSN=host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev
+
+[Install]
+WantedBy=multi-user.target
