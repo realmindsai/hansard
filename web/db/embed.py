@@ -2,7 +2,7 @@
 Chunk speeches and store BGE embeddings in the chunks table.
 
 Usage:
-    uv run python site/db/embed.py [--limit N]
+    uv run python web/db/embed.py [--limit N]
 
 Defaults:
     --limit   None  (process all speeches)

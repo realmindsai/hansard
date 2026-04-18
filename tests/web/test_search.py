@@ -1,7 +1,7 @@
-"""Tests for site.app.search hybrid search module."""
+"""Tests for web.app.search hybrid search module."""
 
 import pytest
-from site.app.search import embed_query, hybrid_search
+from web.app.search import embed_query, hybrid_search
 
 
 class TestEmbedQuery:

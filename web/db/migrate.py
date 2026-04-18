@@ -2,7 +2,7 @@
 Migrate SQLite texts table → Postgres speeches + speakers tables.
 
 Usage:
-    uv run python site/db/migrate.py [--sqlite-path PATH] [--batch-size N]
+    uv run python web/db/migrate.py [--sqlite-path PATH] [--batch-size N]
 
 Defaults:
     --sqlite-path  parliament_hansard.db

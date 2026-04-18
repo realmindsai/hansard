@@ -9,7 +9,7 @@
 **Tech Stack:** Python/uv, FastAPI, Jinja2, HTMX (CDN), psycopg2, pgvector, tiktoken, httpx, llm + llm-ollama
 
 **Conventions:**
-- All code lives in `site/` subdirectory of the hansard repo
+- All code lives in `web/` subdirectory of the hansard repo
 - Postgres: db=`hansard`, user=`hansard_svc`, port=5433
 - BGE model: `bge-large-en-v1.5`, 1024 dims, endpoint `http://localhost:8080/v1/embeddings`
 - LLM model name in llm library: `qwen3:4b`
@@ -23,13 +23,13 @@
 **Goal:** Create `hansard` Postgres database with `speeches`, `speakers`, and `chunks` tables.
 
 **Files:**
-- Create: `site/db/schema.sql`
-- Create: `site/db/setup_db.sh`
+- Create: `web/db/schema.sql`
+- Create: `web/db/setup_db.sh`
 
 **Step 1: Write schema.sql**
 
 ```sql
--- site/db/schema.sql
+-- web/db/schema.sql
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS speeches (
@@ -79,7 +79,7 @@ CREATE INDEX IF NOT EXISTS idx_chunks_tsv       ON chunks USING gin (tsv);
 
 ```bash
 #!/usr/bin/env bash
-# site/db/setup_db.sh
+# web/db/setup_db.sh
 set -e
 PGPORT=5433
 
@@ -95,7 +95,7 @@ SELECT 'CREATE DATABASE hansard OWNER hansard_svc'
   WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'hansard')\gexec
 SQL
 
-sudo -u postgres psql -p $PGPORT -d hansard -f site/db/schema.sql
+sudo -u postgres psql -p $PGPORT -d hansard -f web/db/schema.sql
 sudo -u postgres psql -p $PGPORT -d hansard -c "GRANT ALL ON ALL TABLES IN SCHEMA public TO hansard_svc;"
 sudo -u postgres psql -p $PGPORT -d hansard -c "GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO hansard_svc;"
 echo "Done."
@@ -104,7 +104,7 @@ echo "Done."
 **Step 3: Run setup**
 
 ```bash
-chmod +x site/db/setup_db.sh && bash site/db/setup_db.sh
+chmod +x web/db/setup_db.sh && bash web/db/setup_db.sh
 ```
 
 Expected: `Done.` with no errors.
@@ -120,7 +120,7 @@ Expected: tables `speeches`, `speakers`, `chunks` listed.
 **Step 5: Commit**
 
 ```bash
-git add site/db/
+git add web/db/
 git commit -m "feat: add hansard postgres schema"
 ```
 
@@ -131,13 +131,13 @@ git commit -m "feat: add hansard postgres schema"
 **Goal:** Migrate all records from existing SQLite `texts` table into `speeches` and populate `speakers`.
 
 **Files:**
-- Create: `site/db/migrate.py`
+- Create: `web/db/migrate.py`
 
 **Step 1: Write migration script**
 
 ```python
 #!/usr/bin/env python3
-# site/db/migrate.py
+# web/db/migrate.py
 """Migrate hansard SQLite -> Postgres speeches + speakers tables."""
 import sqlite3
 import psycopg2
@@ -205,15 +205,15 @@ if __name__ == "__main__":
 **Step 2: Install psycopg2**
 
 ```bash
-uv add psycopg2-binary --optional site
+uv add psycopg2-binary --optional web
 ```
 
-Or add to `pyproject.toml` under a `[project.optional-dependencies]` `site` group and run `uv sync --extra site`.
+Or add to `pyproject.toml` under a `[project.optional-dependencies]` `site` group and run `uv sync --extra web`.
 
 **Step 3: Run migration** (needs the SQLite db to exist)
 
 ```bash
-uv run python site/db/migrate.py
+uv run python web/db/migrate.py
 ```
 
 Expected: `Migration complete.` — takes 30-120s depending on db size.
@@ -233,7 +233,7 @@ Expected: speech count matches SQLite; speakers count is the number of unique sp
 **Step 5: Commit**
 
 ```bash
-git add site/db/migrate.py
+git add web/db/migrate.py
 git commit -m "feat: sqlite to postgres migration script"
 ```
 
@@ -244,7 +244,7 @@ git commit -m "feat: sqlite to postgres migration script"
 **Goal:** Chunk each speech and store embeddings in `chunks` table.
 
 **Files:**
-- Create: `site/db/embed.py`
+- Create: `web/db/embed.py`
 
 **Step 1: Add dependencies**
 
@@ -262,13 +262,13 @@ site = [
 ]
 ```
 
-Run: `uv sync --extra site`
+Run: `uv sync --extra web`
 
 **Step 2: Write embed.py**
 
 ```python
 #!/usr/bin/env python3
-# site/db/embed.py
+# web/db/embed.py
 """Chunk speeches and store embeddings in chunks table."""
 import httpx
 import psycopg2
@@ -355,7 +355,7 @@ if __name__ == "__main__":
 **Step 3: Run embed pipeline** (slow — ~30min for large db at 6.5 embeds/sec)
 
 ```bash
-uv run python site/db/embed.py
+uv run python web/db/embed.py
 ```
 
 Expected: `Embedding complete.`
@@ -371,7 +371,7 @@ Expected: non-zero count.
 **Step 5: Commit**
 
 ```bash
-git add site/db/embed.py
+git add web/db/embed.py
 git commit -m "feat: speech chunking and BGE embedding pipeline"
 ```
 
@@ -382,15 +382,15 @@ git commit -m "feat: speech chunking and BGE embedding pipeline"
 **Goal:** Implement vector + FTS hybrid search with RRF merge, speaker filter support.
 
 **Files:**
-- Create: `site/app/search.py`
-- Create: `tests/site/test_search.py`
+- Create: `web/app/search.py`
+- Create: `tests/web/test_search.py`
 
 **Step 1: Write failing test**
 
 ```python
-# tests/site/test_search.py
+# tests/web/test_search.py
 import pytest
-from site.app.search import hybrid_search, embed_query
+from web.app.search import hybrid_search, embed_query
 
 def test_embed_query_returns_vector():
     vec = embed_query("housing affordability")
@@ -415,7 +415,7 @@ def test_hybrid_search_speaker_filter(pg_conn):
 
 Add conftest:
 ```python
-# tests/site/conftest.py
+# tests/web/conftest.py
 import pytest, psycopg2
 
 PG_DSN = "host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev"
@@ -430,7 +430,7 @@ def pg_conn():
 **Step 2: Run to confirm failure**
 
 ```bash
-uv run pytest tests/site/test_search.py -v
+uv run pytest tests/web/test_search.py -v
 ```
 
 Expected: `ModuleNotFoundError: site.app.search`
@@ -438,7 +438,7 @@ Expected: `ModuleNotFoundError: site.app.search`
 **Step 3: Implement search.py**
 
 ```python
-# site/app/search.py
+# web/app/search.py
 import httpx
 import psycopg2.extras
 
@@ -510,7 +510,7 @@ def hybrid_search(
 **Step 4: Run tests**
 
 ```bash
-uv run pytest tests/site/test_search.py -v
+uv run pytest tests/web/test_search.py -v
 ```
 
 Expected: all pass (requires chunks table populated from Task 3).
@@ -518,7 +518,7 @@ Expected: all pass (requires chunks table populated from Task 3).
 **Step 5: Commit**
 
 ```bash
-git add site/app/search.py tests/site/
+git add web/app/search.py tests/web/
 git commit -m "feat: hybrid vector+FTS search with RRF"
 ```
 
@@ -529,16 +529,16 @@ git commit -m "feat: hybrid vector+FTS search with RRF"
 **Goal:** Working FastAPI app with config, DB connection pool, health endpoint, base template.
 
 **Files:**
-- Create: `site/app/main.py`
-- Create: `site/app/config.py`
-- Create: `site/app/db.py`
-- Create: `site/app/templates/base.html`
-- Create: `site/.env`
+- Create: `web/app/main.py`
+- Create: `web/app/config.py`
+- Create: `web/app/db.py`
+- Create: `web/app/templates/base.html`
+- Create: `web/.env`
 
 **Step 1: Write config.py**
 
 ```python
-# site/app/config.py
+# web/app/config.py
 from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
@@ -550,7 +550,7 @@ class Settings(BaseSettings):
     debug: bool = False
 
     class Config:
-        env_file = "site/.env"
+        env_file = "web/.env"
 
 settings = Settings()
 ```
@@ -558,7 +558,7 @@ settings = Settings()
 **Step 2: Write db.py**
 
 ```python
-# site/app/db.py
+# web/app/db.py
 from contextlib import contextmanager
 import psycopg2
 import psycopg2.extras
@@ -579,7 +579,7 @@ def get_conn():
 **Step 3: Write base.html**
 
 ```html
-<!-- site/app/templates/base.html -->
+<!-- web/app/templates/base.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -605,14 +605,14 @@ def get_conn():
 **Step 4: Write main.py**
 
 ```python
-# site/app/main.py
+# web/app/main.py
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from .routers import speakers, debates, search, rag
 
 app = FastAPI(title="Victorian Hansard")
-app.mount("/static", StaticFiles(directory="site/app/static"), name="static")
+app.mount("/static", StaticFiles(directory="web/app/static"), name="static")
 
 for router in [speakers.router, debates.router, search.router, rag.router]:
     app.include_router(router)
@@ -625,9 +625,9 @@ def health():
 **Step 5: Write failing test**
 
 ```python
-# tests/site/test_app.py
+# tests/web/test_app.py
 from fastapi.testclient import TestClient
-from site.app.main import app
+from web.app.main import app
 
 client = TestClient(app)
 
@@ -640,7 +640,7 @@ def test_health():
 **Step 6: Run test**
 
 ```bash
-uv run pytest tests/site/test_app.py -v
+uv run pytest tests/web/test_app.py -v
 ```
 
 Expected: PASS.
@@ -648,7 +648,7 @@ Expected: PASS.
 **Step 7: Commit**
 
 ```bash
-git add site/app/ tests/site/test_app.py
+git add web/app/ tests/web/test_app.py
 git commit -m "feat: fastapi app skeleton with health endpoint"
 ```
 
@@ -659,14 +659,14 @@ git commit -m "feat: fastapi app skeleton with health endpoint"
 **Goal:** `/` renders searchable speaker grid; `/speakers` HTMX partial filters live.
 
 **Files:**
-- Create: `site/app/routers/speakers.py`
-- Create: `site/app/templates/home.html`
-- Create: `site/app/templates/partials/speaker_cards.html`
+- Create: `web/app/routers/speakers.py`
+- Create: `web/app/templates/home.html`
+- Create: `web/app/templates/partials/speaker_cards.html`
 
 **Step 1: Write router**
 
 ```python
-# site/app/routers/speakers.py
+# web/app/routers/speakers.py
 from fastapi import APIRouter, Request, Query
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -674,7 +674,7 @@ from ..db import get_conn
 import psycopg2.extras
 
 router = APIRouter()
-templates = Jinja2Templates(directory="site/app/templates")
+templates = Jinja2Templates(directory="web/app/templates")
 
 
 def _fetch_speakers(q: str = "", limit: int = 100) -> list[dict]:
@@ -707,7 +707,7 @@ def speakers_partial(request: Request, q: str = Query(default="")):
 **Step 2: Write home.html**
 
 ```html
-<!-- site/app/templates/home.html -->
+<!-- web/app/templates/home.html -->
 {% extends "base.html" %}
 {% block title %}Victorian Hansard — MPs{% endblock %}
 {% block content %}
@@ -724,7 +724,7 @@ def speakers_partial(request: Request, q: str = Query(default="")):
 **Step 3: Write speaker_cards.html partial**
 
 ```html
-<!-- site/app/templates/partials/speaker_cards.html -->
+<!-- web/app/templates/partials/speaker_cards.html -->
 {% for s in speakers %}
 <a class="speaker-card" href="/speaker/{{ s.name | urlencode }}">
   <strong>{{ s.name | title }}</strong>
@@ -739,7 +739,7 @@ def speakers_partial(request: Request, q: str = Query(default="")):
 **Step 4: Run test**
 
 ```bash
-uv run pytest tests/site/test_app.py::test_home -v
+uv run pytest tests/web/test_app.py::test_home -v
 ```
 
 (Add `test_home` that GETs `/` and checks `200` and `speaker-grid` in body.)
@@ -747,7 +747,7 @@ uv run pytest tests/site/test_app.py::test_home -v
 **Step 5: Commit**
 
 ```bash
-git add site/app/routers/speakers.py site/app/templates/
+git add web/app/routers/speakers.py web/app/templates/
 git commit -m "feat: home page with HTMX speaker filter"
 ```
 
@@ -758,8 +758,8 @@ git commit -m "feat: home page with HTMX speaker filter"
 **Goal:** `/speaker/{name}` shows stats + paginated speech list + "Ask about [MP]" button.
 
 **Files:**
-- Modify: `site/app/routers/speakers.py`
-- Create: `site/app/templates/speaker.html`
+- Modify: `web/app/routers/speakers.py`
+- Create: `web/app/templates/speaker.html`
 
 **Step 1: Add profile route to speakers.py**
 
@@ -797,7 +797,7 @@ def speaker_profile(request: Request, name: str, page: int = Query(default=1)):
 **Step 2: Write speaker.html**
 
 ```html
-<!-- site/app/templates/speaker.html -->
+<!-- web/app/templates/speaker.html -->
 {% extends "base.html" %}
 {% block title %}{{ speaker.name | title }} — Hansard{% endblock %}
 {% block content %}
@@ -835,7 +835,7 @@ def speaker_profile(request: Request, name: str, page: int = Query(default=1)):
 **Step 3: Test**
 
 ```bash
-uv run pytest tests/site/test_app.py::test_speaker_profile -v
+uv run pytest tests/web/test_app.py::test_speaker_profile -v
 ```
 
 (Add test that GETs `/speaker/<known_name>` and checks 200.)
@@ -853,13 +853,13 @@ git commit -am "feat: MP profile page with paginated speech list"
 **Goal:** `/debate/{filename}/{section}` shows all speeches in a section, collapsible by speaker turn.
 
 **Files:**
-- Create: `site/app/routers/debates.py`
-- Create: `site/app/templates/debate.html`
+- Create: `web/app/routers/debates.py`
+- Create: `web/app/templates/debate.html`
 
 **Step 1: Write router**
 
 ```python
-# site/app/routers/debates.py
+# web/app/routers/debates.py
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -868,7 +868,7 @@ import psycopg2.extras
 from urllib.parse import unquote
 
 router = APIRouter()
-templates = Jinja2Templates(directory="site/app/templates")
+templates = Jinja2Templates(directory="web/app/templates")
 
 
 @router.get("/debate/{filename}/{section}", response_class=HTMLResponse)
@@ -896,7 +896,7 @@ def debate_view(request: Request, filename: str, section: str):
 **Step 2: Write debate.html**
 
 ```html
-<!-- site/app/templates/debate.html -->
+<!-- web/app/templates/debate.html -->
 {% extends "base.html" %}
 {% block title %}{{ section }} — Hansard{% endblock %}
 {% block content %}
@@ -916,13 +916,13 @@ def debate_view(request: Request, filename: str, section: str):
 **Step 3: Test**
 
 ```bash
-uv run pytest tests/site/test_app.py::test_debate_view -v
+uv run pytest tests/web/test_app.py::test_debate_view -v
 ```
 
 **Step 4: Commit**
 
 ```bash
-git add site/app/routers/debates.py site/app/templates/debate.html
+git add web/app/routers/debates.py web/app/templates/debate.html
 git commit -m "feat: debate view with collapsible speaker turns"
 ```
 
@@ -933,14 +933,14 @@ git commit -m "feat: debate view with collapsible speaker turns"
 **Goal:** `GET /search/overlay` returns search form; `POST /search` runs hybrid search, returns HTMX partial.
 
 **Files:**
-- Create: `site/app/routers/search.py`
-- Create: `site/app/templates/partials/search_overlay.html`
-- Create: `site/app/templates/partials/search_results.html`
+- Create: `web/app/routers/search.py`
+- Create: `web/app/templates/partials/search_overlay.html`
+- Create: `web/app/templates/partials/search_results.html`
 
 **Step 1: Write router**
 
 ```python
-# site/app/routers/search.py
+# web/app/routers/search.py
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -948,7 +948,7 @@ from ..search import hybrid_search
 from ..db import get_conn
 
 router = APIRouter()
-templates = Jinja2Templates(directory="site/app/templates")
+templates = Jinja2Templates(directory="web/app/templates")
 
 
 @router.get("/search/overlay", response_class=HTMLResponse)
@@ -969,7 +969,7 @@ def do_search(request: Request, q: str = Form(...), speaker: str = Form(default=
 **Step 2: Write search_overlay.html**
 
 ```html
-<!-- site/app/templates/partials/search_overlay.html -->
+<!-- web/app/templates/partials/search_overlay.html -->
 <div class="overlay-panel">
   <button onclick="this.closest('.overlay-panel').remove()">✕</button>
   <form hx-post="/search" hx-target="#search-results" hx-swap="innerHTML">
@@ -984,7 +984,7 @@ def do_search(request: Request, q: str = Form(...), speaker: str = Form(default=
 **Step 3: Write search_results.html**
 
 ```html
-<!-- site/app/templates/partials/search_results.html -->
+<!-- web/app/templates/partials/search_results.html -->
 {% for r in results %}
 <div class="search-result">
   <a href="/debate/{{ r.metadata.filename | urlencode }}/{{ r.metadata.section_header | urlencode }}">
@@ -1001,13 +1001,13 @@ def do_search(request: Request, q: str = Form(...), speaker: str = Form(default=
 **Step 4: Test**
 
 ```bash
-uv run pytest tests/site/test_search.py tests/site/test_app.py -v
+uv run pytest tests/web/test_search.py tests/web/test_app.py -v
 ```
 
 **Step 5: Commit**
 
 ```bash
-git add site/app/routers/search.py site/app/templates/partials/
+git add web/app/routers/search.py web/app/templates/partials/
 git commit -m "feat: hybrid search overlay with HTMX"
 ```
 
@@ -1018,13 +1018,13 @@ git commit -m "feat: hybrid search overlay with HTMX"
 **Goal:** Slide-in panel that streams a qwen3:4b answer with citations over SSE.
 
 **Files:**
-- Create: `site/app/routers/rag.py`
-- Create: `site/app/templates/partials/rag_panel.html`
+- Create: `web/app/routers/rag.py`
+- Create: `web/app/templates/partials/rag_panel.html`
 
 **Step 1: Write rate limiter**
 
 ```python
-# site/app/rate_limit.py
+# web/app/rate_limit.py
 import time
 from collections import defaultdict
 
@@ -1041,7 +1041,7 @@ def allow(ip: str, interval: float) -> bool:
 **Step 2: Write rag.py**
 
 ```python
-# site/app/routers/rag.py
+# web/app/routers/rag.py
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
@@ -1053,7 +1053,7 @@ import llm
 import json
 
 router = APIRouter()
-templates = Jinja2Templates(directory="site/app/templates")
+templates = Jinja2Templates(directory="web/app/templates")
 
 
 @router.get("/ask/panel", response_class=HTMLResponse)
@@ -1111,7 +1111,7 @@ Answer:"""
 **Step 3: Write rag_panel.html**
 
 ```html
-<!-- site/app/templates/partials/rag_panel.html -->
+<!-- web/app/templates/partials/rag_panel.html -->
 <div class="rag-panel">
   <button onclick="this.closest('.rag-panel').remove()">✕</button>
   <h2>Ask{% if speaker %} about {{ speaker | title }}{% endif %}</h2>
@@ -1128,13 +1128,13 @@ Answer:"""
 **Step 4: Run existing tests to ensure no regression**
 
 ```bash
-uv run pytest tests/site/ -v
+uv run pytest tests/web/ -v
 ```
 
 **Step 5: Commit**
 
 ```bash
-git add site/app/routers/rag.py site/app/rate_limit.py site/app/templates/partials/rag_panel.html
+git add web/app/routers/rag.py web/app/rate_limit.py web/app/templates/partials/rag_panel.html
 git commit -m "feat: RAG panel with qwen3 streaming and rate limiting"
 ```
 
@@ -1145,10 +1145,10 @@ git commit -m "feat: RAG panel with qwen3 streaming and rate limiting"
 **Goal:** Minimal stylesheet — readable, not ugly, works on mobile.
 
 **Files:**
-- Create: `site/app/static/style.css`
+- Create: `web/app/static/style.css`
 
 ```css
-/* site/app/static/style.css */
+/* web/app/static/style.css */
 *, *::before, *::after { box-sizing: border-box; }
 body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 0 auto; padding: 1rem; color: #1a1a1a; }
 nav { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: .5rem; margin-bottom: 1.5rem; }
@@ -1181,7 +1181,7 @@ button:hover { background: #f0f0f0; }
 **Commit:**
 
 ```bash
-git add site/app/static/style.css
+git add web/app/static/style.css
 git commit -m "feat: minimal CSS stylesheet"
 ```
 
@@ -1192,29 +1192,29 @@ git commit -m "feat: minimal CSS stylesheet"
 **Goal:** Nginx reverse proxy config and systemd service to run the site.
 
 **Files:**
-- Create: `site/hansard.nginx.conf`
-- Create: `site/hansard.service`
-- Create: `site/run.sh`
+- Create: `web/hansard.nginx.conf`
+- Create: `web/hansard.service`
+- Create: `web/run.sh`
 
 **Step 1: Write run.sh**
 
 ```bash
 #!/usr/bin/env bash
-# site/run.sh
+# web/run.sh
 cd /tank/code/hansard
-exec uv run uvicorn site.app.main:app --host 127.0.0.1 --port 8200 --workers 2
+exec uv run uvicorn web.app.main:app --host 127.0.0.1 --port 8200 --workers 2
 ```
 
 **Step 2: Write hansard.nginx.conf**
 
 ```nginx
-# site/hansard.nginx.conf
+# web/hansard.nginx.conf
 server {
     listen 80;
     server_name hansard.totoro.local;  # update for public domain
 
     location /static/ {
-        alias /tank/code/hansard/site/app/static/;
+        alias /tank/code/hansard/web/app/static/;
         expires 7d;
     }
 
@@ -1233,7 +1233,7 @@ server {
 **Step 3: Write hansard.service**
 
 ```ini
-# site/hansard.service
+# web/hansard.service
 [Unit]
 Description=Hansard Public Site
 After=network.target postgresql.service
@@ -1242,7 +1242,7 @@ After=network.target postgresql.service
 Type=simple
 User=dewoller
 WorkingDirectory=/tank/code/hansard
-ExecStart=/tank/code/hansard/site/run.sh
+ExecStart=/tank/code/hansard/web/run.sh
 Restart=on-failure
 RestartSec=5s
 
@@ -1253,9 +1253,9 @@ WantedBy=multi-user.target
 **Step 4: Install service**
 
 ```bash
-sudo ln -sf /tank/code/hansard/site/hansard.nginx.conf /etc/nginx/sites-enabled/hansard
+sudo ln -sf /tank/code/hansard/web/hansard.nginx.conf /etc/nginx/sites-enabled/hansard
 sudo nginx -t && sudo systemctl reload nginx
-sudo ln -sf /tank/code/hansard/site/hansard.service /etc/systemd/system/hansard.service
+sudo ln -sf /tank/code/hansard/web/hansard.service /etc/systemd/system/hansard.service
 sudo systemctl daemon-reload && sudo systemctl enable --now hansard
 ```
 
@@ -1270,8 +1270,8 @@ Expected: `{"status":"ok"}`
 **Step 6: Commit**
 
 ```bash
-chmod +x site/run.sh
-git add site/hansard.nginx.conf site/hansard.service site/run.sh
+chmod +x web/run.sh
+git add web/hansard.nginx.conf web/hansard.service web/run.sh
 git commit -m "feat: nginx config and systemd service"
 ```
 
