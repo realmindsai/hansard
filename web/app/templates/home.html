@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Victorian Hansard — MPs{% endblock %}
+{% block content %}
+<h1>Victorian Parliament — Speaker Record</h1>
+<input type="search" name="q" placeholder="Filter by name…"
+       hx-get="/speakers" hx-trigger="input changed delay:300ms"
+       hx-target="#speaker-grid" hx-swap="innerHTML">
+<div id="speaker-grid">
+  {% include "partials/speaker_cards.html" %}
+</div>
+{% endblock %}

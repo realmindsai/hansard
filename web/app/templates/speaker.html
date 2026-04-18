@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ speaker.name | title }} — Hansard{% endblock %}
+{% block content %}
+<h1>{{ speaker.name | title }}</h1>
+<div class="stats-bar">
+  <span>{{ speaker.speech_count }} speeches</span>
+  <span>{{ speaker.first_seen or '—' }} – {{ speaker.last_seen or '—' }}</span>
+</div>
+<button hx-get="/ask/panel?speaker={{ speaker.name | urlencode }}"
+        hx-target="#overlay" hx-swap="innerHTML">
+  Ask about {{ speaker.name | title }}
+</button>
+<ul class="speech-list">
+{% for s in speeches %}
+  <li>
+    <a href="/debate/{{ s.filename | urlencode }}/{{ s.section_header | urlencode }}">
+      {{ s.date or '—' }} — {{ s.section_header or 'Unknown section' }}
+    </a>
+    <p>{{ s.text[:200] if s.text else '' }}…</p>
+  </li>
+{% endfor %}
+</ul>
+<div class="pagination">
+  {% if page > 1 %}<a href="?page={{ page - 1 }}">← Previous</a>{% endif %}
+  {% if speeches | length == page_size %}<a href="?page={{ page + 1 }}">Next →</a>{% endif %}
+</div>
+{% endblock %}

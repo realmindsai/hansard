@@ -1,0 +1,9 @@
+{% for s in speakers %}
+<a class="speaker-card" href="/speaker/{{ s.name | urlencode }}">
+  <strong>{{ s.name | title }}</strong>
+  <span>{{ s.speech_count }} speeches</span>
+  <span>{{ s.first_seen or '—' }} – {{ s.last_seen or '—' }}</span>
+</a>
+{% else %}
+<p>No speakers found.</p>
+{% endfor %}
