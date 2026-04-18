@@ -50,6 +50,8 @@ addopts = "--cov=hansard --cov-report=html --cov-report=term-missing"
 [project.optional-dependencies]
 site = [
     "psycopg2-binary>=2.9",
+    "tiktoken>=0.7",
+    "httpx>=0.27",
 ]
 
 [dependency-groups]
