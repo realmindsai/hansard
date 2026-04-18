@@ -42,7 +42,8 @@ packages = ["src/hansard"]
 
 [tool.pytest.ini_options]
 pythonpath = [
-  "src"
+  "src",
+  "."
 ]
 testpaths = ["tests"]
 addopts = "--cov=hansard --cov-report=html --cov-report=term-missing"
