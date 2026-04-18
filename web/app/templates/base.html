@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Victorian Hansard{% endblock %}</title>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <nav>
+    <a href="/">Victorian Hansard</a>
+    <button hx-get="/search/overlay" hx-target="#overlay" hx-swap="innerHTML">Search</button>
+  </nav>
+  <div id="overlay"></div>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>
