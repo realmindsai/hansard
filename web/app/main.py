@@ -22,6 +22,12 @@ app = FastAPI(title="Victorian Hansard", lifespan=lifespan)
 _static_dir = os.path.join(os.path.dirname(__file__), "static")
 app.mount("/static", StaticFiles(directory=_static_dir), name="static")
 
+from web.app.routers import debates as debates_router
+app.include_router(debates_router.router)
+
+from web.app.routers import speakers as speakers_router
+app.include_router(speakers_router.router)
+
 @app.get("/health")
 def health():
     return JSONResponse({"status": "ok", "db": "ok" if _db_ok else "unavailable"})

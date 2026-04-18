@@ -12,3 +12,41 @@ def test_health():
 def test_static_css_served():
     resp = client.get("/static/style.css")
     assert resp.status_code == 200
+
+
+def test_debate_view_bad_filename(client):
+    resp = client.get("/debate/nonexistent.json/Some%20Section")
+    assert resp.status_code == 404
+
+
+def test_debate_view_real_section(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            SELECT filename, section_header FROM speeches
+            WHERE section_header IS NOT NULL AND filename IS NOT NULL
+            LIMIT 1
+        """)
+        row = cur.fetchone()
+    if row:
+        from urllib.parse import quote
+        url = f"/debate/{quote(row['filename'])}/{quote(row['section_header'])}"
+        resp = client.get(url)
+        assert resp.status_code == 200
+        assert "speech-turn" in resp.text
+
+
+def test_home_renders(client):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "speaker-grid" in resp.text
+
+
+def test_speakers_partial_filter(client):
+    resp = client.get("/speakers?q=smith")
+    assert resp.status_code == 200
+
+
+def test_speaker_profile_404(client):
+    resp = client.get("/speaker/nobody-xyzzy-99999")
+    assert resp.status_code == 404

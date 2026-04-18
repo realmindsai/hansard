@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ section }} — Hansard{% endblock %}
+{% block content %}
+<p><a href="/">← Speakers</a></p>
+<h1>{{ section }}</h1>
+<p class="meta">{{ date or '—' }}</p>
+{% for s in speeches %}
+<details class="speech-turn" {% if loop.first %}open{% endif %}>
+  <summary>
+    {% if s.speaker %}
+    <a href="/speaker/{{ s.speaker | lower | urlencode }}">{{ s.speaker }}</a>
+    {% else %}
+    <em>Unknown speaker</em>
+    {% endif %}
+  </summary>
+  <p>{{ s.text or '' }}</p>
+</details>
+{% else %}
+<p>No speeches found.</p>
+{% endfor %}
+{% endblock %}
