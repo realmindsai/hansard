@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · Hansard{% endblock %}
+
+{% block content %}
+<!-- Breadcrumb -->
+<div class="text-xs text-gray-400 mb-4">
+  <a href="/speakers" class="hover:text-blue-600">Speakers</a>
+  <span class="mx-1">/</span>
+  <span>{{ name }}</span>
+</div>
+
+<!-- Header -->
+<div class="mb-8">
+  <div class="text-xs text-blue-600 font-medium uppercase tracking-wide mb-1">Speaker</div>
+  <h1 class="text-2xl font-bold text-slate-800">{{ name }}</h1>
+  {% if speeches %}
+  {% set debate_count = speeches | map(attribute='filename') | unique | list | length %}
+  <div class="flex gap-6 text-sm text-gray-500 mt-2">
+    <span>{{ speeches | length }} speeches</span>
+    <span>{{ debate_count }} debates</span>
+    <span class="font-mono text-xs">
+      {{ speeches[-1].date or "?" }} &ndash; {{ speeches[0].date or "?" }}
+    </span>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Speeches grouped by debate -->
+{% if speeches %}
+  {% set ns = namespace(file='') %}
+  <div class="space-y-1">
+  {% for s in speeches %}
+    {% if s.filename != ns.file %}
+      {% set ns.file = s.filename %}
+      <div class="pt-5 pb-2 {% if not loop.first %}mt-4 border-t border-gray-200{% endif %}">
+        <div class="flex items-center gap-3">
+          <span class="text-xs font-mono text-gray-400">{{ s.date or "—" }}</span>
+          <a href="/debate/{{ url_encode(s.filename) }}"
+             class="text-sm font-semibold text-blue-700 hover:text-blue-900">
+            {{ s.page_header or short_name(s.filename) }}
+          </a>
+        </div>
+      </div>
+    {% endif %}
+
+    <div class="flex gap-3 py-1.5 px-3 rounded-lg hover:bg-gray-50 group">
+      <div class="w-1 flex-shrink-0 rounded-full bg-blue-200 group-hover:bg-blue-400 transition-colors self-stretch"></div>
+      <p class="text-sm text-gray-700 leading-relaxed">{{ s.text }}</p>
+      <div class="text-xs text-gray-300 group-hover:text-gray-400 whitespace-nowrap self-start pt-0.5">
+        p.{{ s.page_no }}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+{% else %}
+<div class="py-10 text-center text-gray-400 text-sm">No speeches recorded for this speaker.</div>
+{% endif %}
+{% endblock %}

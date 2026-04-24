@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Hansard Browser · Victorian Parliament{% endblock %}
+
+{% block content %}
+<div class="mb-8">
+  <h1 class="text-3xl font-bold text-slate-800">Victorian Parliament Hansard</h1>
+  <p class="mt-2 text-gray-500 text-sm">Browse parliamentary debates and speeches</p>
+</div>
+
+<!-- Stats -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
+  <div class="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+    <div class="text-2xl font-bold text-slate-800">{{ stats.debates or 0 }}</div>
+    <div class="text-xs text-gray-500 mt-1 uppercase tracking-wide">Debates</div>
+  </div>
+  <div class="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+    <div class="text-2xl font-bold text-slate-800">{{ "{:,}".format(stats.speeches or 0) }}</div>
+    <div class="text-xs text-gray-500 mt-1 uppercase tracking-wide">Speeches</div>
+  </div>
+  <div class="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+    <div class="text-2xl font-bold text-slate-800">{{ stats.speakers or 0 }}</div>
+    <div class="text-xs text-gray-500 mt-1 uppercase tracking-wide">Speakers</div>
+  </div>
+  <div class="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+    {% if stats.min_date %}
+    <div class="text-sm font-semibold text-slate-700 font-mono">{{ stats.min_date }}</div>
+    <div class="text-xs text-gray-300 my-0.5">&darr;</div>
+    <div class="text-sm font-semibold text-slate-700 font-mono">{{ stats.max_date }}</div>
+    {% else %}
+    <div class="text-2xl font-bold text-slate-400">—</div>
+    {% endif %}
+    <div class="text-xs text-gray-500 mt-1 uppercase tracking-wide">Date Range</div>
+  </div>
+</div>
+
+<!-- Recent Debates -->
+<div class="flex items-center justify-between mb-4">
+  <h2 class="text-lg font-semibold text-slate-700">Recent Debates</h2>
+  <a href="/debates" class="text-sm text-blue-600 hover:text-blue-800 font-medium">All debates &rarr;</a>
+</div>
+
+{% if recent %}
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+  {% for d in recent %}
+  <a href="/debate/{{ url_encode(d.filename) }}"
+     class="bg-white rounded-xl border border-gray-200 p-5 hover:shadow-md hover:border-blue-200 transition-all block group">
+    <div class="text-xs font-medium text-blue-600 mb-1 font-mono">{{ d.date or "Unknown date" }}</div>
+    <div class="font-medium text-slate-800 text-sm leading-snug line-clamp-2 group-hover:text-blue-700 transition-colors">
+      {{ d.title or short_name(d.filename) }}
+    </div>
+    <div class="flex gap-4 mt-3 text-xs text-gray-400">
+      <span>{{ d.speech_count }} speeches</span>
+      <span>{{ d.speaker_count }} speakers</span>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400">
+  <p class="text-sm">No debates loaded yet.</p>
+  <p class="text-xs mt-1">Run <code class="bg-gray-100 px-1 py-0.5 rounded">hansard batch &lt;dir&gt;</code> to process data.</p>
+</div>
+{% endif %}
+{% endblock %}

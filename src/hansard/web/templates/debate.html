@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}{{ short_name(filename) }} · Hansard{% endblock %}
+
+{% block content %}
+<div x-data="{ showToc: false }">
+
+  <!-- Breadcrumb -->
+  <div class="text-xs text-gray-400 mb-4">
+    <a href="/debates" class="hover:text-blue-600">Debates</a>
+    <span class="mx-1">/</span>
+    <span>{{ date or "Unknown date" }}</span>
+  </div>
+
+  <!-- Header -->
+  <div class="flex items-start justify-between gap-4 mb-6">
+    <div>
+      <div class="text-sm font-mono text-blue-600 mb-1">{{ date or "Unknown date" }}</div>
+      {% if speeches %}
+      <h1 class="text-2xl font-bold text-slate-800 leading-tight">
+        {{ speeches[0].page_header or short_name(filename) }}
+      </h1>
+      {% else %}
+      <h1 class="text-2xl font-bold text-slate-800">{{ short_name(filename) }}</h1>
+      {% endif %}
+      <div class="text-xs text-gray-400 mt-1 font-mono">{{ filename }}</div>
+    </div>
+    <button @click="showToc = !showToc"
+            class="flex-shrink-0 px-3 py-1.5 text-xs bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
+      Speakers
+    </button>
+  </div>
+
+  <!-- Stats bar -->
+  {% set all_speakers = [] %}
+  {% for s in speeches %}
+    {% if s.current_speaker and s.current_speaker not in all_speakers %}
+      {% set _ = all_speakers.append(s.current_speaker) %}
+    {% endif %}
+  {% endfor %}
+  <div class="flex gap-6 text-xs text-gray-500 mb-6 p-4 bg-white rounded-lg border border-gray-200">
+    <span>{{ speeches | length }} entries</span>
+    <span>{{ all_speakers | length }} speakers</span>
+  </div>
+
+  <!-- Speaker index (collapsible) -->
+  <div x-show="showToc" x-cloak
+       class="mb-6 p-4 bg-white rounded-xl border border-gray-200 shadow-sm">
+    <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Speakers in this debate</h3>
+    <div class="flex flex-wrap gap-2">
+      {% for sp in all_speakers %}
+      <a href="/speaker/{{ url_encode(sp) }}"
+         class="px-3 py-1 text-xs bg-blue-50 text-blue-700 rounded-full hover:bg-blue-100 transition-colors">
+        {{ sp }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Speeches -->
+  {% set ns = namespace(section='') %}
+  <div class="space-y-0.5">
+    {% for s in speeches %}
+
+      {% if s.section_header and s.section_header != ns.section %}
+        {% set ns.section = s.section_header %}
+        <div class="pt-6 pb-3 mt-2 border-t-2 border-slate-200">
+          <h2 class="text-sm font-bold text-slate-600 uppercase tracking-wide">{{ s.section_header }}</h2>
+        </div>
+      {% endif %}
+
+      <div class="flex gap-4 py-2.5 px-3 rounded-lg hover:bg-gray-50 transition-colors group">
+        <!-- Speaker column -->
+        <div class="w-44 flex-shrink-0 pt-0.5">
+          {% if s.current_speaker %}
+          <a href="/speaker/{{ url_encode(s.current_speaker) }}"
+             class="text-xs font-semibold text-blue-700 hover:text-blue-900 leading-tight block truncate"
+             title="{{ s.current_speaker }}">
+            {{ s.current_speaker }}
+          </a>
+          {% endif %}
+        </div>
+        <!-- Text column -->
+        <div class="flex-1 text-sm text-gray-700 leading-relaxed">{{ s.text }}</div>
+        <!-- Page ref -->
+        <div class="text-xs text-gray-300 group-hover:text-gray-400 whitespace-nowrap self-start pt-0.5">
+          p.{{ s.page_no }}
+        </div>
+      </div>
+
+    {% else %}
+    <div class="py-10 text-center text-gray-400 text-sm">No speeches found for this debate.</div>
+    {% endfor %}
+  </div>
+
+</div>
+{% endblock %}

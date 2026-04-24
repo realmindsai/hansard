@@ -91,5 +91,25 @@ def batch(json_dir, db, hybrid, force, batch_size, max_files):
         click.echo(f"Failed to process: {failure_count} files")
 
 
+@cli.command()
+@click.option('--db', default='parliament_hansard.db', help='Database file path')
+@click.option('--host', default='127.0.0.1', help='Host to bind to')
+@click.option('--port', default=8000, help='Port to listen on')
+def serve(db, host, port):
+    """Start the Hansard web browser."""
+    try:
+        import uvicorn
+        from hansard.web.app import create_app
+    except ImportError:
+        click.echo("Web dependencies missing. Run: uv pip install 'hansard[web]'", err=True)
+        raise SystemExit(1)
+
+    db_path = str(Path(db).resolve())
+    click.echo(f"Hansard browser at http://{host}:{port}")
+    click.echo(f"Database: {db_path}")
+    app = create_app(db_path)
+    uvicorn.run(app, host=host, port=port)
+
+
 if __name__ == '__main__':
     cli()
