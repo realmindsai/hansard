@@ -1,0 +1,21 @@
+[Unit]
+Description=Hansard parliamentary debate browser
+After=network.target
+
+[Service]
+Type=simple
+User=dewoller
+WorkingDirectory=/tank/code/hansard
+EnvironmentFile=/tank/code/hansard/deploy/hansard.env
+ExecStart=/tank/cache/venvs/hansard/bin/python -m uvicorn \
+    "hansard.web.app:get_app" \
+    --factory \
+    --host 0.0.0.0 \
+    --port 8003 \
+    --workers 2 \
+    --log-level info
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

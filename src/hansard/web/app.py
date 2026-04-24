@@ -1,5 +1,6 @@
 """FastAPI application factory for the Hansard web browser."""
 import math
+import os
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -100,3 +101,9 @@ def create_app(db_path: str) -> FastAPI:
         )
 
     return app
+
+
+def get_app() -> FastAPI:
+    """No-arg factory for uvicorn --factory. Reads HANSARD_DB env var."""
+    db_path = os.environ.get("HANSARD_DB", "parliament_hansard.db")
+    return create_app(db_path)
