@@ -117,3 +117,19 @@ def hybrid_search(
         columns = [desc[0] for desc in cur.description]
 
     return [dict(zip(columns, row)) for row in rows]
+
+
+ERAS: dict = {
+    "kennett":  ("1992-10-03", "1999-10-18"),
+    "bracks":   ("1999-10-20", "2007-07-30"),
+    "brumby":   ("2007-07-30", "2010-11-30"),
+    "baillieu": ("2010-12-02", "2013-03-06"),
+    "napthine": ("2013-03-06", "2014-11-29"),
+    "andrews":  ("2014-12-04", "2022-09-26"),
+    "allan":    ("2022-11-26", None),
+}
+
+
+def get_era_dates(era_key):
+    """Return (start_date, end_date) ISO strings for an era key, or (None, None)."""
+    return ERAS.get(era_key, (None, None))

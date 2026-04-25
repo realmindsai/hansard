@@ -1,7 +1,8 @@
+from typing import List, Optional
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from ..search import hybrid_search
+from ..search import hybrid_search, get_era_dates
 from ..db import get_conn
 import os
 
@@ -21,7 +22,16 @@ def search_page(request: Request):
 
 
 @router.post("/search", response_class=HTMLResponse)
-def do_search(request: Request, q: str = Form(...), speaker: str = Form(default="")):
+def do_search(
+    request: Request,
+    q: str = Form(...),
+    speaker: str = Form(default=""),
+    era: List[str] = Form(default=[]),
+    party: List[str] = Form(default=[]),
+    mode: str = Form(default="semantic"),
+):
+    # era_dates available for future hybrid_search integration
+    era_dates = [get_era_dates(e) for e in era if get_era_dates(e) != (None, None)]
     with get_conn() as conn:
         results = hybrid_search(conn, q, speaker=speaker.strip() or None, limit=20)
     return templates.TemplateResponse(
