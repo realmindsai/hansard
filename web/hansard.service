@@ -9,7 +9,7 @@ WorkingDirectory=/tank/code/hansard
 ExecStart=/tank/code/hansard/web/run.sh
 Restart=on-failure
 RestartSec=5s
-Environment=HANSARD_PG_DSN=host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev
+Environment="HANSARD_PG_DSN=host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev"
 
 [Install]
 WantedBy=multi-user.target

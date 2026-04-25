@@ -1,0 +1,1275 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'>
+<title>Hansard Model Benchmark Errors</title>
+<style>
+        body { font-family: system-ui, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; background: #f5f5f5; }
+        h1 { color: #333; }
+        .summary { display: flex; gap: 20px; margin-bottom: 30px; }
+        .summary-card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); flex: 1; }
+        .summary-card h3 { margin-top: 0; }
+        .accuracy { font-size: 2em; font-weight: bold; }
+        .good { color: #2d7d2d; }
+        .ok { color: #b8860b; }
+        .bad { color: #c33; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+        th { background: #333; color: white; padding: 8px 12px; text-align: left; }
+        td { padding: 8px 12px; border-bottom: 1px solid #ddd; vertical-align: top; }
+        .error-card { background: white; margin-bottom: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); overflow: hidden; }
+        .error-header { padding: 12px 16px; font-weight: bold; display: flex; justify-content: space-between; }
+        .error-header.fp { background: #fee; border-left: 4px solid #c33; }
+        .error-header.fn { background: #ffefd5; border-left: 4px solid #b8860b; }
+        .error-body { padding: 16px; }
+        .text-block { background: #f8f8f8; padding: 10px; border-radius: 4px; margin: 6px 0; font-family: monospace; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+        .text-a { border-left: 3px solid #666; }
+        .text-b { border-left: 3px solid #0066cc; }
+        .model-results { display: flex; gap: 10px; margin-top: 10px; }
+        .model-result { flex: 1; padding: 8px; border-radius: 4px; }
+        .model-result.wrong { background: #fee; }
+        .model-result.right { background: #efe; }
+        .label { font-size: 11px; color: #666; text-transform: uppercase; margin-bottom: 4px; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+        .badge-yes { background: #c33; color: white; }
+        .badge-no { background: #2d7d2d; color: white; }
+        .badge-gt { background: #333; color: white; }
+        .filter-bar { margin-bottom: 20px; }
+        .filter-bar button { padding: 8px 16px; margin-right: 8px; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; background: white; }
+        .filter-bar button.active { background: #333; color: white; }
+    </style>
+<script>
+    function filter(type) {
+        document.querySelectorAll('.error-card').forEach(el => {
+            if (type === 'all') { el.style.display = ''; }
+            else if (type === 'both-wrong') { el.style.display = el.dataset.bothWrong === 'true' ? '' : 'none'; }
+            else { el.style.display = el.dataset.wrongModel === type || el.dataset.bothWrong === 'true' ? '' : 'none'; }
+        });
+        document.querySelectorAll('.filter-bar button').forEach(b => b.classList.remove('active'));
+        event.target.classList.add('active');
+    }
+    </script>
+</head><body>
+<h1>Hansard Model Benchmark: Error Analysis</h1>
+<div class='summary'>
+<div class='summary-card'>
+            <h3>gpt-4o-mini</h3>
+            <div class='accuracy ok'>76%</div>
+            <div>76/100 correct</div>
+        </div>
+<div class='summary-card'>
+            <h3>gpt-4.1-nano</h3>
+            <div class='accuracy ok'>62%</div>
+            <div>62/100 correct</div>
+        </div>
+<div class='summary-card'>
+        <h3>Dataset</h3>
+        <div class='accuracy'>100</div>
+        <div>samples (50 speech + 50 header)</div>
+        <div style='margin-top:8px'>50 with at least one error</div>
+    </div>
+</div>
+<div class='filter-bar'>
+<button class='active' onclick='filter("all")'>All Errors</button>
+<button onclick='filter("both-wrong")'>Both Wrong</button>
+<button onclick='filter("gpt-4o-mini")'>gpt-4o-mini Only</button>
+<button onclick='filter("gpt-4.1-nano")'>gpt-4.1-nano Only</button>
+</div>
+<h2>Errors (50 samples)</h2>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#1 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Ayes, 45 Kilkenny, Ms Knight, Ms Lim, Mr McGuire, Mr Merlino, Mr Nardella, Mr Neville, Ms Noonan, Mr Pakula, Mr Pallas, Mr Pearson, Mr Richardson, Mr Richardson, Ms Scott, Mr Sheed, Ms Spence, Ms Staikos, Mr Suleyman, Ms Thomas, Ms Thomson, Ms Ward, Ms Williams, Ms</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Amendment defeated.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>3.09s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>2.01s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fp'>
+<span>#3 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Mr RYAN - I am, I admit it. One morning years ago I was asked to speak on a motion moved by Minister Gude, who was then Leader of the Government. The 10 minutes that I had turned out to be 2 hours 57 minutes.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr Baillieu interjected.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>2.15s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.45s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#4 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The PRESIDENT (12:38) - Ms Shing, have a rest. Fifteen minutes. Ms Wooldridge to continue, without assistance.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Ms Shing withdrew from chamber.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.49s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.59s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fp'>
+<span>#5 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Let me go to some of the substantial issues that have been raised in response to the motion by Ms Romanes and Ms Carbines. Mr Baxter probably summarised the situation correctly when he said that they employed the ostrich defence - the head-in-the-sand-type defence. That was true because Ms Romanes told us that everything was rosy, numbers were up, we did not need to do anything about it, things were vibrant. Ms Carbines said that the provision of agricultural education is diverse, it is robust, </div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Ms Romanes interjected.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.48s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.54s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#6 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>That the debate be now adjourned.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Motion agreed to and debate adjourned.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.42s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.51s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#7 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Mr JENNINGS (South Eastern Metropolitan-Leader of the Government, Special Minister of State, Minister for Priority Precincts, Minister for Aboriginal Affairs) (16:38): Years in the making; minutes in the consolidation. I am very happy about that. I thank Mr O&#x27;Donohue and Dr Ratnam for their support for this motion, and I hope that when we appoint the Parliamentary Integrity Adviser they play an important educative role and advising role and in fact never lead to the circumstances where MPs fall </div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Motion agreed to.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.70s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.44s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#12 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Noes (32): Matthew Bach, Ryan Batchelor, Melina Bath, John Berger, Lizzie Blandthorn, Jeff Bourman, Gaelle Broad, Georgie Crozier, David Davis, Moira Deeming, Enver Erdogan, Jacinta Ermacora, Michael Galea, Renee Heath, Ann-Marie Hermans, Shaun Leane, David Limbrick, Wendy Lovell, Trung Luu, Bev McArthur, Joe McCracken, Nicholas McGowan, Tom McIntosh, Evan Mulholland, Harriet Shing, Ingrid Stitt, Jaclyn Symes, Lee Tarlamis, Sonja Terpstra, Gayle Tierney, Rikkie-Lee Tyrrell, Sheena Watt</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Amendment negatived.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.59s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.56s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#13 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The SPEAKER (09:33): I wish to advise the house of the death of Denise Allen, member of the Legislative Assembly for the district of Benalla from 13 May 2000 to 29 November 2002. I ask members to rise in their places as a mark of respect to the memory of the deceased.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Members stood in their places.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.59s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.47s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#14 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Mr Thwaites said Rescode strikes a sensible balance between the concerns of residents, the building industry and local councils.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Further, it states:</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.52s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.45s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#16 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>There is a lot to talk about with the project, but I guess the fact that the planning and environmental process has been rigorous and that controls are set in place should give the community some comfort. The EPA is doing its job, and I think this revocation motion is just another attempt to stop the delivery of an infrastructure project in the west. As I stated, the minister&#x27;s office has had a broad consultation, and before reaching a decision the Minister for Planning considered the council&#x27;s </div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr Finn interjected.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.55s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.46s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#18 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Mr EREN - I inform the house that we used to be the sporting capital of the world, but I think we have lost that to London, so we are now second.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr Delahunty interjected.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.46s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.44s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fp'>
+<span>#19 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Mr BAILLIEU - It is instructive to hear members on the other side gagging and laughing about trade missions and jobs, because that is all we have seen. The trade mission to India has been undermined already by members from the other side - they no interest in promoting this state, only an interest in promoting themselves.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr Hodgett interjected.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.80s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>2.49s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#20 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Committee divided on omission (members in favour vote no):</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Ayes, 44</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.48s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.53s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fp'>
+<span>#22 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The reason for putting a date on it is that I think it is a nonsense to go back to 1850. It is even a bit of a nonsense to go back to Henry Bolte, but any government coming into office inherits a legacy from its predecessor. I am sure members of the opposition are going to talk about the Kennett period and the legacy they reckon they inherited, but it is relevant to our Victorian public transport system for some simple reasons. Most people in Victoria know what sort of system the government inhe</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr O&#x27;Donohue interjected.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.75s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.60s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fp'>
+<span>#23 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>This headline from the Age of 7 June 2002 says it all: &#x27;Bracks says no thanks to $90m&#x27;. What sort of Premier would say no to $90 million? The answer is that a Labor Premier would say no to $90 million worth of federal funding. When we look at that MCG redevelopment, we remember that the state Labor government said it would accept the Workplace Relations Act and would even accept the national code of practice for the construction industry applying on the MCG site.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr Nardella interjected.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.52s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.57s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#24 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>New clause agreed to; clauses 46 to 48 agreed to.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Reported to house with amendments.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.42s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>2.49s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#25 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Wayne FARNHAM : Thank you, Acting Speaker, I appreciate that. This is important legislation. This is legislation where we do not want young people to think it is a free-for-all to take pills. We want this legislation to be an education tool, to say, &#x27;This is in this pill, don&#x27;t take it. Your side effect will be A, B, C or D.&#x27; This is legislation where we have to be very, very careful, and this side of the house has to be convinced that the government has it 100 per cent right. It is okay for the</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Paul Edbrooke : Something like that, yes.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.59s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.53s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#26 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Notice of motion 471 in my name talks about the fact that this house condemns the Premier for refusing to support the national water plan for the Murray-Darling Basin, but congratulates the federal water minister. We think that would be an excellent motion to bring on for debate if we had the time. With those comments I indicate that we will be supporting the government business program this week.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Motion agreed to.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>3.01s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.61s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#27 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Alert Digest No. 4</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr J. BULL (Sunbury) presented Alert Digest No. 4 on:</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.42s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.50s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#28 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Those two hospitals, at Birchip and Charlton, have been included in the management structure of the East Wimmera Health Service. The final round of negotiations is now taking place to sort out how that single unit of five - five hospitals and five aged care facilities - will be run, which is the only way the bush nursing hospitals in my electorate can survive. Previously they were going out of business. The process was introduced just as the former coalition government lost power. I am pleased t</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Aged Care have been successful for the ongoing operation of those facilities.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.53s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.70s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#29 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Ministers statements: Melbourne Metro rail project, 578</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>HIBBINS, Mr (Prahran)</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.53s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.52s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#30 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The SPEAKER (12:35): I wish to advise the house that I have received a message from the Legislative Council proposing that the Council meets with the Legislative Assembly for the purpose of sitting and voting together to choose a person to hold the seat in the Legislative Council rendered vacant by the resignation of Mr David Limbrick and that the place and time of such meeting be the Legislative Assembly chamber on Wednesday, 22 June 2022, at 6.15 pm.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Ordered that message be taken into consideration immediately.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.45s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.54s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#32 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The Hon. GA TIERNEY</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Leader of the Opposition</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.47s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.76s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#33 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>They are his words, not mine, Mr Davis. I have already read this. I am not going to re-read it into Hansard , but I will provide you with a copy and you can certainly in your own time take the issue up with Mr Bates.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr Davis interjected.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.78s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>2.23s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#34 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The Director -</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>meaning the Director of Public Prosecutions -</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.62s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.82s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#35 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>This motion has been introduced because it deserves to be considered by this house. It is a matter of some importance. I would go further than Mr Strong in the context of the motion here today and suggest that the appropriate minister might consider whether or not some of the issues raised by Mr Strong in his motion ought to be referred to an all-party parliamentary committee for further examination of the function of laws and regulations that apply to the building industry. I say that because t</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr Lenders interjected.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.47s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.64s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#36 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The member for Gippsland South would know, like many Gippsland patrons and most of my family in the Latrobe Valley who take the train, that there is congestion particularly from Drouin to Bunyip. When you have single-line sections in-between duplicated sections this creates mass issues on rail networks. To their great credit the Brumby government saw this between Westgarth and Clifton Hill and eliminated it - common sense, good policy. Of course this was promised in 2017, and the money was provi</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Danny O&#x27;Brien : Which they promised.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.60s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.69s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fp'>
+<span>#38 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Ms NEVILLE - We might even hear it today from the Minister for Regional Cities. We have certainly heard the Deputy Premier, who is also the Minister for Regional and Rural Development, saying, &#x27;Let&#x27;s look at the investment in Skilled Stadium out of the Regional Growth Fund&#x27;. Just as an aside, on Monday night on Q&amp;A the federal Nationals spokesperson Barnaby Joyce said &#x27;Oh, it&#x27;s outrageous that money went into Geelong, into the Skilled Stadium - outrageous!&#x27;. Maybe that is the sort of sentiment t</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Dr Sykes interjected.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.65s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.39s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fp'>
+<span>#39 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Mr ERDOGAN : Yes. I enjoy debate, and I think the opposition and crossbench have an important role to play in our Westminster system of democracy. They should be moving motions that call for government action where it can lead to an improvement in the lives of Victorians. Some of the crossbench do that occasionally, but the opposition refuses to engage and refuses to help or assist the government in carrying out our duties. That is what a healthy democracy is about. Mr Davis carries on, and ever</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr Gepp interjected.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.71s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.66s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#40 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The SPEAKER : Order! The house will come to order. I am on my feet. The member for Narre Warren North can leave the chamber for half an hour. The members for Prahran, Brunswick, Melbourne and Richmond can leave the chamber for 90 minutes. The member for Eureka can leave the chamber for half an hour.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Members for Narre Warren North, Prahran, Brunswick, Melbourne, Richmond and Eureka withdrew from chamber.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.57s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>2.15s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#41 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The limitation is directly and rationally connected to its purpose: to determine whether there has been non-compliance with the bill and to manage any non-compliance by responding with appropriate disciplinary action so as to maintain and promote bus safety.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Less restrictive means reasonably available to achieve the purpose</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.45s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.59s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#42 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>That debate on this bill be adjourned until later this day.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Motion agreed to and debate adjourned until later this day.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.49s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.58s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#44 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>In the early years of the settlement no provision was made for housing for female convicts and a woman&#x27;s best chance of accommodation was through striking up a liaison with some man. Those who could not or would not attach themselves to one man found the temporary bartering of sex for accommodation just as effective.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Clearly nothing much has changed!</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.66s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.52s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fp'>
+<span>#45 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The Lieutenant-Governor</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>The Honourable KEN LAY, AO, APM</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.47s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>2.67s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#46 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Mr JENNINGS - Yes, there will be.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Clause agreed to; clause 43 agreed to.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.61s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.50s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#48 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The SPEAKER - Order! The member for Warrandyte might also like to leave the chamber. The member for Ferntree Gully is definitely leaving the chamber. The member for Warrandyte has a decision to make: he cooperates with question time or he leaves.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Honourable member for Ferntree Gully withdrew from chamber.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>2.11s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.50s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fp'>
+<span>#50 — False Positive (said BREAK, was CONTINUATION)</span>
+<span class='badge badge-gt'>Ground Truth: CONTINUATION</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Ms PULFORD - Ms Bath talks about the Greens. Ms Bath votes with the Greens in here a fair bit more often than I do. Ms Bath was cosying up to the Greens in that debate yesterday. We know how much you love the Greens - you love &#x27;em, you love &#x27;em, you love &#x27;em!</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Ms Bath interjected.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.54s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.44s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fn'>
+<span>#58 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>It was great to see that the Labor Party brought it in; and as I said, it has been strongly supported by The Nationals, right from day one.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Mr Andrews interjected.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.42s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.50s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fn'>
+<span>#59 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>By Ms STALEY (Ripon) (134 signatures).</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>High Street, Belmont</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.76s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.52s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fn'>
+<span>#61 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Legislative Assembly</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Motion agreed to.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.41s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.47s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fn'>
+<span>#64 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Kororoit Luba Grigorovitch. Last Thursday Binap Primary School opened their gates to welcome the grade 1 through to year 6 students, and then on Friday the brand new prep cohort attended. It is fantastic to see this school open, and I have had a great working relationship with the principal Jean Bentley. I welcome the Minister for Education&#x27;s visit there next week.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Dr Ronald James Herbert Wells</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.73s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.62s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='true' data-wrong-model=''>
+<div class='error-header fn'>
+<span>#67 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>FIREFIGHTERS&#x27; PRESUMPTIVE RIGHTS COMPENSATION AND FIRE SERVICES LEGISLATION AMENDMENT (REFORM) BILL 2017</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Clause agreed to; clause 3 agreed to.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.43s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.47s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fn'>
+<span>#79 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>This is an important amendment, an important enhancement to the operation of government, and had we seen a committee operate in a way that you would expect, in a way that this place has a tradition of doing - the great history of this place, the great history of the operation of committees in this place - we would not need to be moving this amendment.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Danny Pearson interjected.</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.44s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.49s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fn'>
+<span>#83 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Second reading</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Debate resumed from 7 March; motion of Mr PAKULA (Attorney-General).</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.45s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.48s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fn'>
+<span>#85 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Committee</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Clause 1 (17:36)</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.56s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.52s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fn'>
+<span>#86 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Second reading</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Debate resumed from 24 August; motion of Ms PULFORD (Minister for Agriculture).</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.99s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.47s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fn'>
+<span>#91 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>Road Safety Amendment (Automated Vehicles) Bill 2017, 4157</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>SPEAKER, The (Hon. Colin Brooks)</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.42s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.43s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fn'>
+<span>#94 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>CONSTITUENCY QUESTIONS</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Western Victoria Region</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.40s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.57s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4o-mini'>
+<div class='error-header fn'>
+<span>#95 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>The SPEAKER - The member for Ferntree Gully will leave the chamber for the period of 1 hour.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>Honourable member for Ferntree Gully withdrew from chamber.</div>
+<div class='model-results'>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.40s</div>
+            </div>
+<div class='model-result right'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.51s</div>
+            </div>
+</div></div></div>
+<div class='error-card' data-both-wrong='false' data-wrong-model='gpt-4.1-nano'>
+<div class='error-header fn'>
+<span>#96 — False Negative (said CONTINUATION, was BREAK)</span>
+<span class='badge badge-gt'>Ground Truth: BREAK</span>
+</div>
+<div class='error-body'>
+<div class='label'>Text A (end of previous page)</div>
+<div class='text-block text-a'>relation to Alzheimer&#x27;s. The $100 million funded real services to assist people coping with Alzheimer&#x27;s. I urge the federal government to refund it.</div>
+<div class='label'>Text B (start of next page)</div>
+<div class='text-block text-b'>West Wimmera Country Women&#x27;s Association</div>
+<div class='model-results'>
+<div class='model-result right'>
+                <div class='label'>gpt-4o-mini</div>
+                <span class='badge badge-yes'>YES</span>
+                 correct
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.40s</div>
+            </div>
+<div class='model-result wrong'>
+                <div class='label'>gpt-4.1-nano</div>
+                <span class='badge badge-no'>NO</span>
+                <b> WRONG</b>
+                <div style='font-size:11px;color:#999;margin-top:4px'>1.54s</div>
+            </div>
+</div></div></div>
+</body></html>
