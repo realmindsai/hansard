@@ -85,3 +85,19 @@ def test_ask_post_returns_stream(client):
     resp = client.post("/ask", data={"q": "housing policy", "speaker": ""})
     # Either streams or rate-limited — both are valid responses
     assert resp.status_code in (200, 429)
+
+
+def test_base_has_masthead(client):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "vh-masthead" in resp.text
+    assert "Victorian" in resp.text
+    assert "Hansard" in resp.text
+
+
+def test_base_has_nav(client):
+    resp = client.get("/")
+    assert "vh-nav" in resp.text
+    assert "Today" in resp.text
+    assert "Ask" in resp.text
+    assert "Search" in resp.text

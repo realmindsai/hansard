@@ -4,15 +4,91 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Victorian Hansard{% endblock %}</title>
-  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400;1,6..72,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
 <body>
-  <nav>
-    <a href="/">Victorian Hansard</a>
-    <button hx-get="/search/overlay" hx-target="#overlay" hx-swap="innerHTML">Search</button>
+
+  <header class="vh-masthead">
+    <div class="vh-container">
+      <div class="vh-masthead__top">
+        <div style="display:flex;gap:16px;align-items:center">
+          <span>Est. 1856</span>
+          <span style="color:var(--vh-rule)">|</span>
+          <span>{{ speech_count|default("212,000+")|string }} speeches indexed</span>
+        </div>
+        <div style="display:flex;gap:18px;align-items:center">
+          {% if sitting_now %}<span><span class="vh-live-dot"></span>House sitting <b>now</b></span>{% endif %}
+        </div>
+      </div>
+      <hr style="border:0;border-top:1px solid var(--vh-ink);margin:0">
+      <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:end;{% if compact_header %}padding:14px 0 8px{% else %}padding:22px 0 14px{% endif %};gap:32px">
+        <div class="vh-masthead__meta">Official record of the<br>Parliament of Victoria</div>
+        <div style="text-align:center">
+          <div class="vh-masthead__super">Victorian</div>
+          <div class="vh-masthead__wordmark{% if compact_header %}--compact{% endif %}">Hansard</div>
+          {% if not compact_header %}<div class="vh-masthead__tagline">what was said. who said it. when. why it mattered.</div>{% endif %}
+        </div>
+        <div class="vh-masthead__meta" style="text-align:right">
+          <div>{{ speaker_count|default(663) }} members</div>
+          <div>170 years of record</div>
+        </div>
+      </div>
+      <hr style="border:0;border-top:1px solid var(--vh-ink);margin:0">
+      <hr style="border:0;border-top:1px solid var(--vh-ink);margin:3px 0 0">
+    </div>
+  </header>
+
+  <nav class="vh-nav">
+    <div class="vh-container vh-nav__inner">
+      <div>
+        <a href="/" class="vh-nav__item {% if active_nav == "home" %}vh-nav__item--active{% endif %}">Today</a>
+        <a href="/ask" class="vh-nav__item {% if active_nav == "ask" %}vh-nav__item--active{% endif %}">Ask</a>
+        <a href="/search" class="vh-nav__item {% if active_nav == "search" %}vh-nav__item--active{% endif %}">Search</a>
+        <span class="vh-nav__item" style="cursor:default;color:var(--vh-mute)">Topics &amp; Bills</span>
+        <a href="/speakers" class="vh-nav__item {% if active_nav == "members" %}vh-nav__item--active{% endif %}">Members</a>
+      </div>
+      <a href="/search" class="vh-nav__search-pill">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>Search {{ speech_count|default("212,000+") }} speeches…</span>
+        <kbd>⌘K</kbd>
+      </a>
+    </div>
   </nav>
-  <div id="overlay"></div>
-  <main>{% block content %}{% endblock %}</main>
+
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="vh-footer">
+    <div class="vh-container">
+      <div class="vh-footer__grid">
+        <div>
+          <div class="vh-footer__brand">Victorian Hansard</div>
+          <div class="vh-footer__tagline">the verbatim record of the Parliament of Victoria.</div>
+        </div>
+        <div>
+          <div class="vh-footer__col-title">Browse</div>
+          <a href="/" class="vh-footer__link">Today in Parliament</a>
+          <a href="/speakers" class="vh-footer__link">Members</a>
+          <a href="/search" class="vh-footer__link">Search debates</a>
+        </div>
+        <div>
+          <div class="vh-footer__col-title">Tools</div>
+          <a href="/ask" class="vh-footer__link">Ask the record</a>
+          <a href="/search" class="vh-footer__link">Semantic search</a>
+        </div>
+        <div>
+          <div class="vh-footer__col-title">About</div>
+          <a href="https://www.parliament.vic.gov.au" class="vh-footer__link">Parliament of Victoria</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
 </body>
 </html>
