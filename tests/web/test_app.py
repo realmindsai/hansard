@@ -63,7 +63,7 @@ def test_search_post(client):
     resp = client.post("/search", data={"q": "housing", "speaker": ""})
     assert resp.status_code == 200
     # results or no-results message
-    assert "search-result" in resp.text or "No results" in resp.text
+    assert "vh-result" in resp.text or "No results" in resp.text
 
 
 def test_search_post_requires_q(client):
