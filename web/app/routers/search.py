@@ -10,9 +10,6 @@ _tpl_dir = os.path.join(os.path.dirname(__file__), "..", "templates")
 templates = Jinja2Templates(directory=_tpl_dir)
 
 
-@router.get("/search/overlay", response_class=HTMLResponse)
-def search_overlay(request: Request):
-    return templates.TemplateResponse(request, "partials/search_overlay.html", context={})
 
 
 @router.get("/search", response_class=HTMLResponse)

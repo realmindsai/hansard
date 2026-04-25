@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Ask the Record — Victorian Hansard{% endblock %}
+{% block content %}
+<div class="vh-container" style="padding-top:40px;max-width:900px">
+
+  <div class="vh-eyebrow" style="margin-bottom:10px">Ask the record</div>
+
+  {% if not q %}
+  <form action="/ask" method="get">
+    <div style="display:flex;gap:12px">
+      <input type="text" name="q" id="ask-input"
+             placeholder="What has Parliament said about stamp duty for first home buyers?"
+             autofocus
+             style="flex:1;padding:14px 18px;border:1px solid var(--vh-ink);border-radius:4px;font-family:var(--vh-serif);font-size:19px;color:var(--vh-ink);background:var(--vh-card);outline:none">
+      <button type="submit" class="vh-btn vh-btn--council">Ask</button>
+    </div>
+    <p class="vh-meta" style="margin-top:10px">Searches 212,000+ speeches &middot; grounded in the verbatim record only</p>
+  </form>
+
+  {% else %}
+  <h1 class="vh-display" style="font-size:40px;font-style:italic;margin:0 0 8px">{{ q }}</h1>
+  <div class="vh-meta" style="margin-bottom:28px">Searching the record&hellip;</div>
+
+  <div class="vh-ask-answer" id="answer-block">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
+      <span class="vh-live-dot" id="stream-dot"></span>
+      <span class="vh-eyebrow" style="color:var(--vh-ink)" id="stream-status">Answer &middot; streaming&hellip;</span>
+    </div>
+    <p class="vh-ask-answer__text" id="stream-text">
+      <span class="vh-ask-cursor" id="stream-cursor"></span>
+    </p>
+  </div>
+  <div id="stream-sources" style="margin-top:32px"></div>
+
+  <script>
+  (function() {
+    var q = {{ q|tojson }};
+    var textEl = document.getElementById('stream-text');
+    var sourcesEl = document.getElementById('stream-sources');
+    var cursorEl = document.getElementById('stream-cursor');
+    var statusEl = document.getElementById('stream-status');
+    var dotEl = document.getElementById('stream-dot');
+
+    var fd = new FormData();
+    fd.append('q', q);
+    fd.append('speaker', '');
+
+    fetch('/ask', { method: 'POST', body: fd })
+      .then(function(res) {
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder();
+        var buffer = '';
+        function read() {
+          reader.read().then(function(result) {
+            if (result.done) {
+              if (cursorEl.parentNode) cursorEl.parentNode.removeChild(cursorEl);
+              dotEl.style.background = '#ccc';
+              statusEl.textContent = 'Answer complete';
+              return;
+            }
+            buffer += decoder.decode(result.value, { stream: true });
+            var lines = buffer.split('\n\n');
+            buffer = lines.pop();
+            lines.forEach(function(line) {
+              if (line.indexOf('data: ') !== 0) return;
+              var payload = line.slice(6);
+              if (payload === '[DONE]') return;
+              if (payload.indexOf('<div') === 0) {
+                sourcesEl.innerHTML += payload;
+              } else {
+                try {
+                  var text = JSON.parse(payload);
+                  textEl.insertBefore(document.createTextNode(text), cursorEl);
+                } catch(e) {
+                  textEl.insertBefore(document.createTextNode(payload), cursorEl);
+                }
+              }
+            });
+            read();
+          });
+        }
+        read();
+      })
+      .catch(function(err) { statusEl.textContent = 'Error: ' + err.message; });
+  })();
+  </script>
+
+  <div style="margin-top:16px">
+    <a href="/ask" class="vh-link vh-meta">&larr; Ask another question</a>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}

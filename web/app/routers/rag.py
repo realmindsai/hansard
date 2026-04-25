@@ -14,11 +14,12 @@ _tpl_dir = os.path.join(os.path.dirname(__file__), "..", "templates")
 templates = Jinja2Templates(directory=_tpl_dir)
 
 
-@router.get("/ask/panel", response_class=HTMLResponse)
-def ask_panel(request: Request, speaker: str = ""):
+
+@router.get("/ask", response_class=HTMLResponse)
+def ask_page(request: Request, q: str = ""):
     return templates.TemplateResponse(
-        request, "partials/rag_panel.html",
-        context={"speaker": speaker}
+        request, "ask.html",
+        context={"q": q, "active_nav": "ask", "compact_header": True}
     )
 
 

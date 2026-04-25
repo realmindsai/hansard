@@ -53,9 +53,10 @@ def test_speaker_profile_404(client):
 
 
 def test_search_overlay(client):
-    resp = client.get("/search/overlay")
+    # Overlay replaced by full search page
+    resp = client.get("/search")
     assert resp.status_code == 200
-    assert "overlay-panel" in resp.text
+    assert "vh-search-bar" in resp.text
 
 
 def test_search_post(client):
@@ -71,14 +72,16 @@ def test_search_post_requires_q(client):
 
 
 def test_rag_panel_renders(client):
-    resp = client.get("/ask/panel")
+    # Panel replaced by full ask page
+    resp = client.get("/ask")
     assert resp.status_code == 200
-    assert "rag-panel" in resp.text
+    assert "Ask the record" in resp.text
+
 
 def test_rag_panel_with_speaker(client):
-    resp = client.get("/ask/panel?speaker=smith")
+    resp = client.get("/ask?q=housing")
     assert resp.status_code == 200
-    assert "smith" in resp.text.lower()
+
 
 def test_ask_post_returns_stream(client):
     # Just test it starts — don't wait for full LLM response
@@ -138,3 +141,10 @@ def test_search_post_has_gazette_results(client):
     resp = client.post("/search", data={"q": "housing", "speaker": ""})
     assert resp.status_code == 200
     assert "vh-result" in resp.text or "No results" in resp.text
+
+
+def test_ask_get_route(client):
+    resp = client.get("/ask")
+    assert resp.status_code == 200
+    assert "vh-eyebrow" in resp.text
+    assert "Ask the record" in resp.text
