@@ -1,27 +1,68 @@
 {% extends "base.html" %}
-{% block title %}{{ speaker.name | title }} — Hansard{% endblock %}
+{% block title %}{{ speaker.name|title }} — Victorian Hansard{% endblock %}
 {% block content %}
-<h1>{{ speaker.name | title }}</h1>
-<div class="stats-bar">
-  <span>{{ speaker.speech_count }} speeches</span>
-  <span>{{ speaker.first_seen or '—' }} – {{ speaker.last_seen or '—' }}</span>
-</div>
-<button hx-get="/ask/panel?speaker={{ speaker.name | urlencode }}"
-        hx-target="#overlay" hx-swap="innerHTML">
-  Ask about {{ speaker.name | title }}
-</button>
-<ul class="speech-list">
-{% for s in speeches %}
-  <li>
-    <a href="/debate/{{ s.filename | urlencode }}/{{ s.section_header | urlencode }}">
-      {{ s.date or '—' }} — {{ s.section_header or 'Unknown section' }}
-    </a>
-    <p>{{ s.text[:200] if s.text else '' }}…</p>
-  </li>
-{% endfor %}
-</ul>
-<div class="pagination">
-  {% if page > 1 %}<a href="?page={{ page - 1 }}">← Previous</a>{% endif %}
-  {% if speeches | length == page_size %}<a href="?page={{ page + 1 }}">Next →</a>{% endif %}
+<div class="vh-container" style="padding-top:28px">
+
+  <div style="font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-bottom:12px">
+    <a href="/" class="vh-link">Home</a> <span style="color:var(--vh-rule)">›</span>
+    <a href="/speakers" class="vh-link">Members</a> <span style="color:var(--vh-rule)">›</span>
+    {{ speaker.name|title }}
+  </div>
+
+  <div style="display:flex;gap:14px;align-items:center;margin-bottom:6px">
+    {% if speaker.party and speaker.party != 'IND' %}
+    <span class="vh-party vh-party--{{ speaker.party }}">{{ speaker.party }}</span>
+    {% endif %}
+  </div>
+  <h1 class="vh-display" style="margin:0 0 4px">{{ speaker.name|title }}</h1>
+  <div class="vh-speaker-stats">
+    <span>{{ speaker.speech_count }} speeches</span>
+    <span style="color:var(--vh-rule)">·</span>
+    <span class="vh-mono">{{ speaker.first_seen }} – {{ speaker.last_seen }}</span>
+  </div>
+
+  <hr class="vh-rule" style="margin:24px 0">
+
+  {% set ns = namespace(current_date='') %}
+  {% for speech in speeches %}
+    {% if speech.date != ns.current_date %}
+      {% set ns.current_date = speech.date %}
+      <div class="vh-speech-group">
+        <div class="vh-speech-group__heading">
+          <span class="vh-eyebrow" style="color:var(--vh-ink)">{{ speech.date }}</span>
+          {% if speech.section_header and speech.filename %}
+          {% set safe_section = speech.section_header | replace('/', '|') | urlencode %}
+          <a href="/debate/{{ speech.filename|urlencode }}/{{ safe_section }}" class="vh-link vh-meta">
+            {{ speech.section_header[:80] }} →
+          </a>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+    <div class="vh-speech-turn">
+      {% if speech.section_header %}
+        {% if loop.first or speech.section_header != speeches[loop.index0 - 1].section_header %}
+        <div class="vh-meta" style="margin-bottom:4px">{{ speech.section_header }}</div>
+        {% endif %}
+      {% endif %}
+      <p class="vh-speech-turn__text">{{ speech.text[:500] }}{% if speech.text|length > 500 %}…{% endif %}</p>
+      <div style="display:flex;gap:12px;align-items:center;margin-top:6px;font-family:var(--vh-sans);font-size:11px;color:var(--vh-mute)">
+        <span class="vh-mono">p.{{ speech.page_no }}</span>
+        {% if speech.filename and speech.section_header %}
+        {% set safe_section = speech.section_header | replace('/', '|') | urlencode %}
+        <a href="/debate/{{ speech.filename|urlencode }}/{{ safe_section }}" class="vh-link" style="margin-left:auto">Full debate →</a>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+  <p class="vh-meta">No speeches recorded.</p>
+  {% endfor %}
+
+  {% if speeches|length == 50 %}
+  <div style="text-align:center;margin-top:32px">
+    <a href="?page={{ page + 1 }}" class="vh-btn vh-btn--ghost">Load more</a>
+  </div>
+  {% endif %}
+
 </div>
 {% endblock %}

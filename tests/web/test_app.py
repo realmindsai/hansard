@@ -112,3 +112,17 @@ def test_home_has_hero_grid(client):
 def test_home_has_edition_strip(client):
     resp = client.get("/")
     assert "Today in the Parliament" in resp.text
+
+
+def test_speaker_profile_has_gazette_structure(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("SELECT name FROM speakers ORDER BY speech_count DESC LIMIT 1")
+        row = cur.fetchone()
+    if not row:
+        return
+    from urllib.parse import quote
+    resp = client.get(f"/speaker/{quote(row['name'])}")
+    assert resp.status_code == 200
+    assert "vh-display" in resp.text
+    assert "vh-speaker-stats" in resp.text
