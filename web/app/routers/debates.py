@@ -14,7 +14,7 @@ templates = Jinja2Templates(directory=_tpl_dir)
 @router.get("/debate/{filename}/{section:path}", response_class=HTMLResponse)
 def debate_view(request: Request, filename: str, section: str):
     filename = unquote(filename)
-    section = unquote(section)
+    section = unquote(section).replace('|', '/')
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
@@ -33,4 +33,6 @@ def debate_view(request: Request, filename: str, section: str):
         "filename": filename,
         "date": speeches[0]["date"] if speeches else "",
         "speeches": speeches,
+        "compact_header": True,
+        "active_nav": "",
     })

@@ -1,21 +1,61 @@
 {% extends "base.html" %}
-{% block title %}{{ section }} — Hansard{% endblock %}
+{% block title %}{{ section }} — Victorian Hansard{% endblock %}
 {% block content %}
-<p><a href="/">← Speakers</a></p>
-<h1>{{ section }}</h1>
-<p class="meta">{{ date or '—' }}</p>
-{% for s in speeches %}
-<details class="speech-turn" {% if loop.first %}open{% endif %}>
-  <summary>
-    {% if s.speaker %}
-    <a href="/speaker/{{ s.speaker | lower | urlencode }}">{{ s.speaker }}</a>
-    {% else %}
-    <em>Unknown speaker</em>
-    {% endif %}
-  </summary>
-  <p>{{ s.text or '' }}</p>
-</details>
-{% else %}
-<p>No speeches found.</p>
-{% endfor %}
+<div class="vh-container" style="padding-top:24px">
+
+  <div style="font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-bottom:16px">
+    <a href="/" class="vh-link">Home</a> <span style="color:var(--vh-rule)">&#8250;</span>
+    <span class="vh-mono">{{ date }}</span>
+  </div>
+
+  <div style="margin-bottom:24px">
+    <h1 class="vh-h1" style="margin:0 0 4px">{{ section }}</h1>
+    <div class="vh-meta">{{ filename }}</div>
+  </div>
+
+  <hr class="vh-rule--double">
+
+  {% set unique_speakers = speeches | map(attribute='speaker') | select | unique | list %}
+
+  <div class="vh-debate-layout" x-data="{ active: '' }" style="margin-top:24px">
+
+    <aside class="vh-toc">
+      <div class="vh-toc__title">Speakers in this debate</div>
+      {% for sp in unique_speakers %}
+      <a href="#sp-{{ loop.index }}"
+         class="vh-toc__link"
+         :class="active === 'sp-{{ loop.index }}' ? 'vh-toc__link--active' : ''"
+         @click.prevent="active = 'sp-{{ loop.index }}'; document.getElementById('sp-{{ loop.index }}') && document.getElementById('sp-{{ loop.index }}').scrollIntoView({behavior:'smooth'})">
+        {{ sp }}
+      </a>
+      {% endfor %}
+    </aside>
+
+    <main>
+      {% for speech in speeches %}
+      <div class="vh-speaker-turn" id="sp-{{ loop.index }}"
+           x-data="{ open: {{ 'true' if speech.text|length <= 500 else 'false' }} }">
+        <div class="vh-speaker-turn__header">
+          <span class="vh-speaker-turn__name">{{ speech.speaker }}</span>
+          <span class="vh-page-ref">p.{{ speech.page_no }}</span>
+        </div>
+        <div x-show="open">
+          <p class="vh-speaker-turn__text">{{ speech.text }}</p>
+        </div>
+        {% if speech.text|length > 500 %}
+        <div x-show="!open">
+          <p class="vh-speaker-turn__text">{{ speech.text[:400] }}&hellip;</p>
+        </div>
+        <button @click="open = !open"
+                style="font-family:var(--vh-sans);font-size:12px;color:var(--vh-council);background:none;border:none;cursor:pointer;padding:4px 0;margin-top:4px"
+                x-text="open ? 'Collapse' : 'Read more'"></button>
+        {% endif %}
+      </div>
+      {% else %}
+      <p class="vh-meta">No speeches found.</p>
+      {% endfor %}
+    </main>
+
+  </div>
+</div>
 {% endblock %}

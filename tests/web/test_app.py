@@ -33,7 +33,7 @@ def test_debate_view_real_section(client, pg_conn):
         url = f"/debate/{quote(row['filename'])}/{quote(row['section_header'])}"
         resp = client.get(url)
         assert resp.status_code == 200
-        assert "speech-turn" in resp.text
+        assert "vh-speaker-turn" in resp.text
 
 
 def test_home_renders(client):
@@ -148,3 +148,20 @@ def test_ask_get_route(client):
     assert resp.status_code == 200
     assert "vh-eyebrow" in resp.text
     assert "Ask the record" in resp.text
+
+
+def test_debate_has_gazette_layout(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            SELECT filename, section_header FROM speeches
+            WHERE section_header IS NOT NULL AND filename IS NOT NULL LIMIT 1
+        """)
+        row = cur.fetchone()
+    if not row:
+        return
+    from urllib.parse import quote
+    resp = client.get(f"/debate/{quote(row["filename"])}/{quote(row["section_header"])}")
+    assert resp.status_code == 200
+    assert "vh-debate-layout" in resp.text
+    assert "vh-toc" in resp.text
