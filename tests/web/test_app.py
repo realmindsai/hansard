@@ -101,3 +101,14 @@ def test_base_has_nav(client):
     assert "Today" in resp.text
     assert "Ask" in resp.text
     assert "Search" in resp.text
+
+
+def test_home_has_hero_grid(client):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "vh-hero" in resp.text
+
+
+def test_home_has_edition_strip(client):
+    resp = client.get("/")
+    assert "Today in the Parliament" in resp.text

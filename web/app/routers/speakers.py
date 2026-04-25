@@ -27,17 +27,46 @@ def _fetch_speakers(q: str = "", limit: int = 200) -> list[dict]:
             return [dict(r) for r in cur.fetchall()]
 
 
+def _fetch_featured(limit: int = 3) -> list[dict]:
+    """Top N speeches from the most-recent date, ordered by text length DESC."""
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("""
+                SELECT s.id, s.speaker, s.text, s.date, s.section_header,
+                       s.page_header, s.filename, s.page_no, s.label,
+                       sp.party
+                FROM speeches s
+                LEFT JOIN speakers sp ON lower(s.speaker) = sp.name
+                WHERE s.date = (SELECT MAX(date) FROM speeches)
+                  AND s.speaker IS NOT NULL
+                  AND LENGTH(s.text) > 200
+                ORDER BY LENGTH(s.text) DESC
+                LIMIT %s
+            """, [limit])
+            return [dict(r) for r in cur.fetchall()]
+
+
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request):
     speakers = _fetch_speakers()
-    return templates.TemplateResponse(request, "home.html", context={"speakers": speakers})
+    featured = _fetch_featured()
+    return templates.TemplateResponse(request, "home.html", context={
+        "speakers": speakers,
+        "featured": featured,
+        "active_nav": "home",
+        "compact_header": False,
+    })
 
 
 @router.get("/speakers", response_class=HTMLResponse)
 def speakers_partial(request: Request, q: str = Query(default="")):
     speakers = _fetch_speakers(q)
     return templates.TemplateResponse(
-        request, "partials/speaker_cards.html", context={"speakers": speakers}
+        request, "partials/speaker_cards.html", context={
+            "speakers": speakers,
+            "compact_header": True,
+            "active_nav": "members",
+        }
     )
 
 
@@ -62,4 +91,5 @@ def speaker_profile(request: Request, name: str, page: int = Query(default=1)):
     return templates.TemplateResponse(request, "speaker.html", context={
         "speaker": dict(speaker),
         "speeches": speeches, "page": page, "page_size": page_size,
+        "compact_header": True,
     })

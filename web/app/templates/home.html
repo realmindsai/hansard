@@ -1,11 +1,105 @@
 {% extends "base.html" %}
-{% block title %}Victorian Hansard — MPs{% endblock %}
+{% block title %}Today in the Parliament — Victorian Hansard{% endblock %}
 {% block content %}
-<h1>Victorian Parliament — Speaker Record</h1>
-<input type="search" name="q" placeholder="Filter by name…"
-       hx-get="/speakers" hx-trigger="input changed delay:300ms"
-       hx-target="#speaker-grid" hx-swap="innerHTML">
-<div id="speaker-grid">
-  {% include "partials/speaker_cards.html" %}
+<div class="vh-container" style="padding-top:20px">
+
+  <div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:16px">
+    <div>
+      <div class="vh-eyebrow" style="color:var(--vh-ink)">Today in the Parliament</div>
+      <div style="font-family:var(--vh-serif);font-style:italic;color:var(--vh-mute);font-size:14px;margin-top:4px">
+        Most recent sitting — {{ featured[0].date if featured else '—' }}
+      </div>
+    </div>
+  </div>
+  <hr class="vh-rule--double">
+
+  {% if featured %}
+  <section class="vh-hero">
+
+    <article class="vh-hero__lead">
+      {% set lead = featured[0] %}
+      <div class="vh-story__kicker">
+        <span class="vh-chip {% if 'council' in (lead.page_header or '')|lower %}vh-chip--council{% else %}vh-chip--assembly{% endif %}">
+          {% if 'council' in (lead.page_header or '')|lower %}Legislative Council{% else %}Legislative Assembly{% endif %}
+        </span>
+        {% if lead.section_header %}
+        <span class="vh-eyebrow" style="color:var(--vh-council)">{{ lead.section_header[:60] }}</span>
+        {% endif %}
+      </div>
+      <h1 class="vh-display" style="margin:0 0 14px">{{ lead.text[:120] }}…</h1>
+      <p class="vh-lede" style="margin:0 0 18px">{{ lead.text[120:320] }}…</p>
+      <blockquote class="vh-story__pull">
+        "{{ lead.text[80:220] }}"
+        <div style="font-style:normal;font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-top:10px">
+          — {{ lead.speaker }}, {{ lead.date }}
+        </div>
+      </blockquote>
+      <div class="vh-story__meta">
+        {% if lead.party %}<span class="vh-party vh-party--{{ lead.party }}">{{ lead.party }}</span>{% endif %}
+        <b style="color:var(--vh-ink);font-weight:600;margin-left:6px">{{ lead.speaker }}</b>
+        <span style="color:var(--vh-rule)">·</span>
+        <span class="vh-mono">p.{{ lead.page_no }}</span>
+        {% if lead.filename and lead.section_header %}
+        {% set safe_section = lead.section_header | replace('/', '|') | urlencode %}
+        <a href="/debate/{{ lead.filename|urlencode }}/{{ safe_section }}" class="vh-link" style="margin-left:auto">Full speech →</a>
+        {% endif %}
+      </div>
+    </article>
+
+    <div class="vh-hero__stack">
+      {% for story in featured[1:3] %}
+      <article>
+        <div class="vh-story__kicker">
+          {% if story.section_header %}<span class="vh-eyebrow" style="color:var(--vh-council)">{{ story.section_header[:50] }}</span>{% endif %}
+        </div>
+        <h2 class="vh-h2" style="margin:0 0 8px">{{ story.text[:100] }}…</h2>
+        <p class="vh-small" style="margin:0 0 10px">{{ story.text[100:200] }}…</p>
+        <div style="display:flex;gap:10px;align-items:center;font-family:var(--vh-sans);font-size:12px;color:var(--vh-mute)">
+          {% if story.party %}<span class="vh-party vh-party--{{ story.party }}">{{ story.party }}</span>{% endif %}
+          <b style="color:var(--vh-ink)">{{ story.speaker }}</b>
+          <span style="color:var(--vh-rule)">·</span>
+          <span class="vh-mono">{{ story.date }}</span>
+          {% if story.filename and story.section_header %}
+          {% set safe_section = story.section_header | replace('/', '|') | urlencode %}
+          <a href="/debate/{{ story.filename|urlencode }}/{{ safe_section }}" class="vh-link" style="margin-left:auto">→</a>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+
+    <div class="vh-hero__ask">
+      <div class="vh-eyebrow" style="margin-bottom:10px">Ask the record</div>
+      <form action="/ask" method="get">
+        <input name="q" style="font-family:var(--vh-serif);font-size:16px;padding:10px 14px;border:1px solid var(--vh-rule);border-radius:4px;width:100%;background:var(--vh-white);outline:none;box-sizing:border-box" placeholder="What has Parliament said about housing?">
+        <button type="submit" class="vh-btn vh-btn--council" style="margin-top:10px;width:100%">Ask →</button>
+      </form>
+      <p style="font-family:var(--vh-sans);font-size:12px;color:var(--vh-mute);margin-top:12px">Grounded answers · 212,000+ speeches</p>
+    </div>
+
+  </section>
+  {% else %}
+  <p class="vh-meta" style="padding:40px 0">No speeches loaded yet.</p>
+  {% endif %}
+
+  <div style="margin-top:60px">
+    <hr class="vh-rule--double">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;padding:16px 0 8px">
+      <span class="vh-eyebrow" style="color:var(--vh-ink)">Members of Parliament</span>
+      <span style="font-family:var(--vh-sans);font-size:12px;color:var(--vh-mute)">{{ speakers|length }} indexed</span>
+    </div>
+    <input type="search"
+      style="width:100%;padding:10px 14px;border:1px solid var(--vh-rule);border-radius:4px;font-family:var(--vh-serif);font-size:16px;background:var(--vh-card);outline:none;margin-bottom:16px;box-sizing:border-box"
+      placeholder="Filter members…"
+      hx-get="/speakers"
+      hx-trigger="input changed delay:200ms"
+      hx-target="#speaker-grid"
+      hx-swap="innerHTML"
+      name="q">
+    <div id="speaker-grid">
+      {% include "partials/speaker_cards.html" %}
+    </div>
+  </div>
+
 </div>
 {% endblock %}
