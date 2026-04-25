@@ -1,9 +1,13 @@
+<div class="vh-speaker-grid">
 {% for s in speakers %}
-<a class="speaker-card" href="/speaker/{{ s.name | urlencode }}">
-  <strong>{{ s.name | title }}</strong>
-  <span>{{ s.speech_count }} speeches</span>
-  <span>{{ s.first_seen or '—' }} – {{ s.last_seen or '—' }}</span>
+<a class="vh-speaker-card" href="/speaker/{{ s.name | urlencode }}">
+  <div class="vh-speaker-card__name">{{ s.name | title }}</div>
+  <div class="vh-speaker-card__count">{{ s.speech_count }} speeches</div>
+  {% if s.first_seen or s.last_seen %}
+  <div class="vh-speaker-card__dates">{{ s.first_seen or "?" }} – {{ s.last_seen or "?" }}</div>
+  {% endif %}
 </a>
 {% else %}
-<p>No speakers found.</p>
+<p class="vh-meta">No speakers found.</p>
 {% endfor %}
+</div>

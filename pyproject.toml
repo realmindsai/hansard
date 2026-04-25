@@ -16,14 +16,6 @@ dependencies = [
     "click>=8.0.0",
 ]
 
-[project.optional-dependencies]
-web = [
-    "fastapi>=0.110.0",
-    "uvicorn[standard]>=0.29.0",
-    "jinja2>=3.1.0",
-]
-requires-python = ">=3.9"
-
 [project.scripts]
 hansard = "hansard.cli.main:cli"
 
@@ -47,22 +39,3 @@ pythonpath = [
 ]
 testpaths = ["tests"]
 addopts = "--cov=hansard --cov-report=html --cov-report=term-missing"
-
-[project.optional-dependencies]
-site = [
-    "psycopg2-binary>=2.9",
-    "tiktoken>=0.7",
-    "httpx>=0.27",
-    "fastapi>=0.115",
-    "jinja2>=3.1",
-    "uvicorn>=0.34",
-    "python-dotenv>=1.0",
-    "pydantic-settings>=2.0",
-    "python-multipart>=0.0.20",
-]
-
-[dependency-groups]
-dev = [
-    "pytest>=8.4.2",
-    "pytest-cov>=7.1.0",
-]
