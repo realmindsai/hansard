@@ -15,11 +15,19 @@ def search_overlay(request: Request):
     return templates.TemplateResponse(request, "partials/search_overlay.html", context={})
 
 
+@router.get("/search", response_class=HTMLResponse)
+def search_page(request: Request):
+    return templates.TemplateResponse(
+        request, "search.html",
+        context={"results": [], "query": "", "active_nav": "search", "compact_header": True}
+    )
+
+
 @router.post("/search", response_class=HTMLResponse)
 def do_search(request: Request, q: str = Form(...), speaker: str = Form(default="")):
     with get_conn() as conn:
         results = hybrid_search(conn, q, speaker=speaker.strip() or None, limit=20)
     return templates.TemplateResponse(
         request, "partials/search_results.html",
-        context={"results": results, "query": q}
+        context={"results": results, "query": q, "active_nav": "search", "compact_header": True}
     )

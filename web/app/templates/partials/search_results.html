@@ -1,11 +1,24 @@
+{% if results %}
 {% for r in results %}
-<div class="search-result">
-  <a href="/debate/{{ r.metadata.get('filename', '') | urlencode }}/{{ r.metadata.get('section_header', '') | urlencode }}">
-    <strong>{{ (r.speaker or 'Unknown') | title }}</strong>
-    — {{ r.metadata.get('date', '') }} — {{ r.metadata.get('section_header', '') }}
-  </a>
-  <p>{{ r.chunk_text[:250] }}…</p>
+<div class="vh-result">
+  <div class="vh-result__meta">
+    {% if r.speaker %}
+    <span class="vh-party vh-party--IND">IND</span>
+    <span class="vh-result__speaker">{{ r.speaker }}</span>
+    {% endif %}
+    <span style="color:var(--vh-rule)">·</span>
+    {% set meta = r.get("metadata") or {} %}
+    <span class="vh-mono" style="font-size:12px">{{ meta.get("date", "") }}</span>
+    {% set fname = meta.get("filename", "") %}
+    {% set section = meta.get("section_header", "") %}
+    {% if fname and section %}
+    {% set safe_section = section | replace("/", "|") | urlencode %}
+    <a href="/debate/{{ fname|urlencode }}/{{ safe_section }}" class="vh-link vh-meta" style="margin-left:auto">Full speech &#8594;</a>
+    {% endif %}
+  </div>
+  <p class="vh-result__snippet">{{ r.chunk_text }}</p>
 </div>
-{% else %}
-<p>No results for "{{ query }}".</p>
 {% endfor %}
+{% elif query %}
+<p class="vh-meta" style="padding:40px 0;text-align:center">No results for &#34;{{ query }}&#34;</p>
+{% endif %}

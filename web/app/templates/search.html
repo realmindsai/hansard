@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Search — Victorian Hansard{% endblock %}
+{% block content %}
+<div class="vh-container" style="padding-top:24px">
+
+  <form id="search-form"
+        hx-post="/search"
+        hx-target="#search-results"
+        hx-swap="innerHTML"
+        hx-trigger="submit, change from:.vh-filter-checkbox delay:300ms">
+
+    <div class="vh-search-bar">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="text" name="q" value="{{ query }}"
+             placeholder="Search speeches…"
+             autofocus
+             style="flex:1;border:0;background:transparent;font-family:var(--vh-serif);font-size:22px;color:var(--vh-ink);outline:none"
+             hx-post="/search" hx-trigger="input changed delay:400ms" hx-target="#search-results">
+      <div style="display:flex;gap:4px;padding:3px;background:var(--vh-stone);border-radius:3px;font-family:var(--vh-sans);font-size:11px;font-weight:600">
+        <button type="submit" name="mode" value="semantic" style="padding:5px 10px;background:var(--vh-ink);color:var(--vh-page);border:0;border-radius:2px;cursor:pointer">Semantic</button>
+        <button type="submit" name="mode" value="exact" style="padding:5px 10px;background:transparent;color:var(--vh-ink-2);border:0;cursor:pointer">Exact</button>
+      </div>
+    </div>
+
+    <div class="vh-search-layout">
+
+      <aside>
+        {% set filter_groups = [
+          ("Chamber", "chamber", [("Assembly", "assembly"), ("Council", "council")]),
+          ("Era", "era", [
+            ("Allan / Symes 2022–", "allan"),
+            ("Andrews 2014–22", "andrews"),
+            ("Napthine 2013–14", "napthine"),
+            ("Baillieu 2010–13", "baillieu"),
+            ("Brumby 2007–10", "brumby"),
+            ("Bracks 1999–07", "bracks"),
+            ("Kennett 1992–99", "kennett"),
+          ]),
+          ("Party", "party", [("ALP", "ALP"), ("Lib / Nat", "LIB"), ("Greens", "GRN"), ("Independent", "IND")]),
+        ] %}
+        {% for group_label, field_name, options in filter_groups %}
+        <div class="vh-filter-group">
+          <div class="vh-filter-group__title">{{ group_label }}</div>
+          {% for label, value in options %}
+          <label class="vh-filter-label">
+            <input type="checkbox" name="{{ field_name }}" value="{{ value }}" class="vh-filter-checkbox">
+            {{ label }}
+          </label>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </aside>
+
+      <section>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--vh-ink);padding-bottom:6px;margin-bottom:14px">
+          <span class="vh-eyebrow" style="color:var(--vh-ink)">Results</span>
+        </div>
+        <div id="search-results">
+          {% include "partials/search_results.html" %}
+        </div>
+      </section>
+
+    </div>
+  </form>
+</div>
+{% endblock %}

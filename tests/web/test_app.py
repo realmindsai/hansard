@@ -126,3 +126,15 @@ def test_speaker_profile_has_gazette_structure(client, pg_conn):
     assert resp.status_code == 200
     assert "vh-display" in resp.text
     assert "vh-speaker-stats" in resp.text
+
+
+def test_search_get_route(client):
+    resp = client.get("/search")
+    assert resp.status_code == 200
+    assert "vh-search-bar" in resp.text
+
+
+def test_search_post_has_gazette_results(client):
+    resp = client.post("/search", data={"q": "housing", "speaker": ""})
+    assert resp.status_code == 200
+    assert "vh-result" in resp.text or "No results" in resp.text
