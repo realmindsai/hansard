@@ -1,0 +1,19 @@
+{
+  "result": {
+    "totalCount": 25,
+    "hits": [
+      {
+        "date1": "2025-12-01T00:00:00Z",
+        "category": "Legislative Assembly",
+        "status": "Final",
+        "downloadButton": { "href": "/pdfs/2025-12-01_Assembly_Final.pdf" }
+      },
+      {
+        "date1": "2025-12-02T00:00:00Z",
+        "category": "Legislative Council",
+        "status": "Proof",
+        "downloadButton": { "href": "/pdfs/2025-12-02_Council_Proof.pdf" }
+      }
+    ]
+  }
+}

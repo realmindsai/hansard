@@ -1,0 +1,13 @@
+{
+  "result": {
+    "totalCount": 25,
+    "hits": [
+      {
+        "date1": "2025-11-25T00:00:00Z",
+        "category": "Legislative Assembly",
+        "status": "Final",
+        "downloadButton": { "href": "/pdfs/2025-11-25_Assembly_Final.pdf" }
+      }
+    ]
+  }
+}
