@@ -36,10 +36,10 @@ discover_total_pages() {
         echo "fetch_listings: probe response not valid JSON" >&2
         return 1
     fi
-    total="$(jq -r '.result.totalCount // empty' "$probe")"
+    total="$(jq -r '.result.totalMatching // .result.totalCount // empty' "$probe")"
     rm -f "$probe"
     if [ -z "$total" ] || ! [[ "$total" =~ ^[0-9]+$ ]]; then
-        echo "fetch_listings: could not read .result.totalCount from probe" >&2
+        echo "fetch_listings: could not read .result.totalMatching from probe" >&2
         return 1
     fi
     response=$(( (total + PAGE_SIZE - 1) / PAGE_SIZE ))
