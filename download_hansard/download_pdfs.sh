@@ -1,40 +1,66 @@
 #!/bin/bash
+# Reads pdf_urls.txt, downloads only PDFs that are missing or fail
+# integrity check, runs aria2c, then sweeps results to delete corrupt
+# files for next-run pickup.
 
-# Configuration
-INPUT_FILE="pdf_urls.txt"
-OUTPUT_DIR="hansard_pdfs"
-CONCURRENT_DOWNLOADS=3  # Number of simultaneous downloads
-RATE_LIMIT="50000k"      # Download speed limit per file
+set -uo pipefail
 
-# # Check dependencies
-# if ! command -v aria2c &> /dev/null; then
-#     echo "Error: aria2c is not installed. Please install aria2 first."
-#     echo "On Ubuntu/Debian: sudo apt install aria2"
-#     echo "On macOS: brew install aria2"
-#     exit 1
-# fi
+URLS_FILE="${HANSARD_URLS_FILE:-pdf_urls.txt}"
+PDFS_DIR="${HANSARD_PDFS_DIR:-hansard_pdfs}"
+ARIA_INPUT="${HANSARD_ARIA_INPUT:-aria2_input.txt}"
+ARIA_FLAGS_EXTRA="${HANSARD_ARIA_FLAGS:-}"
+CONCURRENT_DOWNLOADS="${HANSARD_CONCURRENT:-3}"
+RATE_LIMIT="${HANSARD_RATE_LIMIT:-50000k}"
 
-# Create output directory
-mkdir -p "$OUTPUT_DIR"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/integrity_checks.sh"
 
-# Create aria2c input file with more metadata
-ARIA_INPUT="aria2_input.txt"
+if ! command -v aria2c >/dev/null 2>&1; then
+    echo "download_pdfs: aria2c is required" >&2
+    exit 2
+fi
 
-cat "$INPUT_FILE" | grep "^2" | while IFS="," read -r date category status url; do
-    # Create filename
-    filename="${date}_${category// /_}_${status}.pdf"
-    # Add to aria2c input file
-    echo "$url
-  out=$OUTPUT_DIR/$filename
-  dir=$OUTPUT_DIR" >> "$ARIA_INPUT"
-done  
+mkdir -p "$PDFS_DIR"
 
-# Download using aria2c
-echo "Starting downloads..."
+# Truncate the aria2 input on every run.
+: > "$ARIA_INPUT"
+
+# Build aria2 input with only missing/invalid targets.
+queued=0
+skipped=0
+purged=0
+if [ -s "$URLS_FILE" ]; then
+    while IFS=, read -r date category status url; do
+        [ -z "$url" ] && continue
+        filename="${date}_${category// /_}_${status}.pdf"
+        target="$PDFS_DIR/$filename"
+        if [ -e "$target" ]; then
+            if is_valid_pdf "$target"; then
+                skipped=$((skipped + 1))
+                continue
+            else
+                rm -f "$target"
+                purged=$((purged + 1))
+            fi
+        fi
+        printf '%s\n  out=%s\n  dir=%s\n' "$url" "$filename" "$PDFS_DIR" >> "$ARIA_INPUT"
+        queued=$((queued + 1))
+    done < "$URLS_FILE"
+fi
+
+if [ "$queued" -eq 0 ]; then
+    echo "download_pdfs: no PDFs to fetch (skipped=$skipped purged=$purged)"
+    exit 0
+fi
+
+echo "download_pdfs: queued=$queued skipped=$skipped purged=$purged"
+
+# shellcheck disable=SC2086
 aria2c \
     --input-file="$ARIA_INPUT" \
-    --max-concurrent-downloads=$CONCURRENT_DOWNLOADS \
-    --max-download-limit=$RATE_LIMIT \
+    --max-concurrent-downloads="$CONCURRENT_DOWNLOADS" \
+    --max-download-limit="$RATE_LIMIT" \
     --max-tries=3 \
     --retry-wait=5 \
     --connect-timeout=60 \
@@ -42,18 +68,22 @@ aria2c \
     --auto-file-renaming=false \
     --continue=true \
     --console-log-level=warn \
-    --summary-interval=15
+    --summary-interval=15 \
+    $ARIA_FLAGS_EXTRA || true
 
-echo "
-Download complete! Files are in $OUTPUT_DIR/
+# Post-sweep: delete anything that still fails integrity, log it.
+sweep_corrupt=0
+while IFS=, read -r date category status url; do
+    [ -z "$url" ] && continue
+    filename="${date}_${category// /_}_${status}.pdf"
+    target="$PDFS_DIR/$filename"
+    [ -e "$target" ] || continue
+    if ! is_valid_pdf "$target"; then
+        echo "download_pdfs: corrupt after fetch, deleting $target" >&2
+        rm -f "$target"
+        sweep_corrupt=$((sweep_corrupt + 1))
+    fi
+done < "$URLS_FILE"
 
-To verify downloads:
-1. Count downloaded files:
-   ls -1 $OUTPUT_DIR | wc -l
-   
-2. Check for incomplete downloads:
-   find $OUTPUT_DIR -size 0
-   
-3. Compare with expected count:
-   wc -l < $ARIA_INPUT
-"
+echo "download_pdfs: complete (post_sweep_deleted=$sweep_corrupt)"
+exit 0
