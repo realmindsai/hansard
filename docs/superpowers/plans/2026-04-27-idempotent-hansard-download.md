@@ -321,7 +321,7 @@ Path: `tests/download_hansard/fixtures/api_server.py`
 """Tiny HTTP server that mimics the Vic Parliament search API.
 
 Usage:
-    python api_server.py <port> <fixture_dir>
+    python3 api_server.py <port> <fixture_dir>
 
 - /api/search/debate?page=N&pageSize=10 -> serves pages/page_NNNN.json
 - /pdfs/<name>.pdf -> serves pdfs/<name>.pdf
@@ -1584,12 +1584,15 @@ The cron line to add (Sunday 02:00 local, log to whatever `LOG_PATH` resolved to
 0 2 * * 0 cd /tank/code/hansard/download_hansard && ./sync.sh >> $LOG_PATH 2>&1
 ```
 
+Substitute `$LOG_PATH` into the cron line on the local side (the inner ssh command needs the resolved value, not the literal):
+
 ```bash
+CRON_LINE="0 2 * * 0 cd /tank/code/hansard/download_hansard && ./sync.sh >> ${LOG_PATH} 2>&1"
 ssh totoro_ts "crontab -l > /tmp/cron.bak 2>/dev/null || true; \
   crontab -l 2>/dev/null > /tmp/cron.new || true; \
   echo '' >> /tmp/cron.new; \
   echo '# Weekly idempotent Hansard catch-up (Sunday 02:00 local)' >> /tmp/cron.new; \
-  echo '0 2 * * 0 cd /tank/code/hansard/download_hansard && ./sync.sh >> $LOG_PATH 2>&1' >> /tmp/cron.new; \
+  echo '${CRON_LINE}' >> /tmp/cron.new; \
   crontab /tmp/cron.new && crontab -l | tail -3"
 ```
 
