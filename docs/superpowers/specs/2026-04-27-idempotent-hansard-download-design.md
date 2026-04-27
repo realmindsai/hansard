@@ -9,7 +9,14 @@
 
 ## Overview
 
-Make the existing three-stage Hansard scraper safe to re-run any time. Today the pipeline is a one-shot: `a.sh` is hardcoded to a stale `TOTAL_ITEMS=4167`, the wget script in `download_pdfs.sh` always re-downloads every PDF in the URL list, and there is no integrity verification anywhere. A weekly cron run, or a manual catch-up, currently means full re-fetch or silent staleness.
+Make the existing three-stage Hansard scraper safe to re-run any time. Today the pipeline has several defects that make re-runs unsafe or wasteful:
+
+- `a.sh` is hardcoded to a stale `TOTAL_ITEMS=4167`, so new debates added since the constant was written are silently missed.
+- `w.sh` does pass `--continue=true --auto-file-renaming=false` to aria2c (so it isn't a naïve full re-download), but it has no `%PDF-` content check, no purge of corrupt files, and — critically — appends to `aria2_input.txt` with `>>` without ever truncating it, so the input file grows unboundedly across runs.
+- The auto-generated wget-based `download_pdfs.sh` (emitted by `j.sh`) really does always re-download every URL — it has no skip logic at all.
+- No integrity verification exists anywhere; a half-written JSON page or an HTML error page saved as `.pdf` looks valid to the next run.
+
+A weekly cron run, or a manual catch-up, currently means either full re-fetch, silent staleness, or both.
 
 The goal is a single command — `./sync.sh` — that can be run on any cadence (cron weekly, by hand whenever) and:
 
@@ -65,13 +72,15 @@ download_hansard/
 - Sources `integrity_checks.sh` and re-exports the helper functions for sub-scripts.
 - Runs in order: `fetch_listings.sh` → `extract_pdf_urls.sh` → `download_pdfs.sh`. Each non-zero exit aborts the run.
 - Emits a final summary line: `pages_fetched=N pages_skipped=K pdfs_downloaded=M pdfs_skipped=L elapsed=Ts`.
-- Sanity assertion: if `wc -l < pdf_urls.txt` drops below 90% of the previous value (stored as `pdf_urls.txt.prev_count` after each successful run), abort and require `--allow-shrink`. Catches API schema drift that would otherwise silently produce an empty URL list.
+- **Shrink guard.** Before extraction's output replaces `pdf_urls.txt`, `sync.sh` reads the previous line count from `pdf_urls.txt.prev_count` (if present). If the new count drops below 90% of the previous, abort and require `--allow-shrink`. Catches API schema drift that would otherwise silently produce an empty URL list.
+- **Persisting `prev_count`.** After a successful end-to-end run (PDF stage exit 0), `sync.sh` writes `wc -l < pdf_urls.txt` to `pdf_urls.txt.prev_count`. The file is created on the first successful run; the shrink guard is a no-op until then.
+- **Lock location.** The lockfile lives at `/tmp/hansard_sync.lock`. `/tmp` is wiped at boot, which is the desired behaviour (a reboot kills any stale lock left by a SIGKILL'd previous run). Do not "improve" this to `/var/lock`.
 
 ### `fetch_listings.sh` (modified)
 
-- **Dynamic total discovery.** First request is `?page=1&pageSize=10`; the response's total-count field (`.result.totalCount` per current API shape — verified during implementation) computes `TOTAL_PAGES`. Hardcoded `TOTAL_ITEMS=4167` removed.
+- **Dynamic total discovery.** First request is `?page=1&pageSize=10`; the response's total-count field (`.result.totalCount` per current API shape — verified at implementation time by inspecting an actual API response, since the field name is not yet codified anywhere in the repo) computes `TOTAL_PAGES`. Hardcoded `TOTAL_ITEMS=4167` removed.
 - **Skip-if-valid.** For each page, if `hansard_pages/page_NNNN.json` exists and `is_valid_json` returns 0, skip. Otherwise fetch.
-- **Tail refetch.** Unconditionally refetches the highest-numbered 20 pages even if valid (catches Proof → Final and other in-place updates). When `HANSARD_FULL_REFETCH=1`, the unconditional set widens to all pages.
+- **Tail refetch.** Unconditionally refetches the 20 highest-numbered page files (i.e. pages `[TOTAL_PAGES-19 .. TOTAL_PAGES]`) even if they exist and pass `is_valid_json`. The API is reverse-chronological so these are the most recent debates, the ones likely to flip Proof → Final. When `HANSARD_FULL_REFETCH=1`, the unconditional set widens to all pages.
 - **Atomic write.** Writes to `page_NNNN.json.tmp`, validates, then `mv` into place. A crashed run never leaves a half-written file passing existence-only checks.
 - **Sleep preserved** — 2 seconds between requests (current behaviour).
 - **Exit non-zero** if any page in the requested set is still missing/invalid after the loop. Stops `sync.sh` from running extraction over an incomplete listing.
@@ -81,12 +90,15 @@ download_hansard/
 - Idempotent by construction — pure transform from `hansard_pages/` to `pdf_urls.txt`.
 - Validates each input with `is_valid_json`; logs and skips invalid files rather than aborting the pipeline (the broken JSON page will be re-fetched on the next stage-1 run anyway).
 - **Atomic write** of `pdf_urls.txt` (`.tmp` + `mv`).
+- **Date-prefix filter preserved and made explicit.** The current `w.sh` filters its input via `grep "^2"` (rows whose date starts with a `2`-prefixed year, i.e. `2000` onward). That implicit filter migrates *out* of the downloader and into this script, so `pdf_urls.txt` is the canonical filtered list and `download_pdfs.sh` no longer mentions it. Rows whose first field doesn't match `^[0-9]{4}-[0-9]{2}-[0-9]{2}$` are dropped here with a logged count.
 - The auto-generation block that emits the wget-style `download_pdfs.sh` is **deleted** — that path is now a permanent, hand-maintained file.
 
 ### `download_pdfs.sh` (modified, was `w.sh`)
 
 - Reads `pdf_urls.txt`. Builds `aria2_input.txt` containing **only PDFs whose target file is missing or fails `is_valid_pdf`**.
-- If `aria2_input.txt` is empty: log "no PDFs to fetch" and exit 0. The fast no-op path.
+- **Truncates `aria2_input.txt` at the top of every run** (`> "$ARIA_INPUT"` — current `w.sh` uses `>>` and never truncates, which is a real bug). The file is rebuilt fresh each run.
+- The date-prefix filter that lived as `grep "^2"` in `w.sh` is gone from this script — it now lives in `extract_pdf_urls.sh` so `pdf_urls.txt` is already the canonical filtered set.
+- If after filtering `aria2_input.txt` is empty: log "no PDFs to fetch" and exit 0. The fast no-op path.
 - Invokes `aria2c` with existing flags (`--max-concurrent-downloads=3`, `--max-download-limit=50000k`, `--max-tries=3`, `--retry-wait=5`, `--auto-file-renaming=false`, `--continue=true`).
 - After aria2c returns, sweeps the just-touched files through `is_valid_pdf`. Any that still fail are deleted (so the next run re-fetches them) and logged.
 - Exits 0 even if some PDFs failed — partial progress is real progress; the next run picks up the remainder.
@@ -187,7 +199,7 @@ A separate test asserts the `flock` behaviour: a long-running first invocation +
 
 ## Deployment & operations
 
-- **Cron (totoro):** weekly `./sync.sh >> /var/log/hansard_sync.log 2>&1`. Day/time TBD by user; suggested Sunday 02:00 local.
+- **Cron (totoro):** weekly `./sync.sh >> /var/log/hansard_sync.log 2>&1`, Sunday 02:00 local. The exact crontab line is the implementer's responsibility; the user may adjust the day/time when wiring it up but the spec commits to a default of weekly Sunday 02:00 so the implementation plan is fully specified.
 - **Manual catch-up:** `./sync.sh` from `download_hansard/` on totoro at any time.
 - **Forced full refresh:** `./sync.sh --full` (refetches every JSON page, useful after suspected drift).
 - **Schema-shrink override:** `./sync.sh --allow-shrink` after a verified API change reduces the URL count legitimately.
