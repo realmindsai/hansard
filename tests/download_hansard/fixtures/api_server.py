@@ -43,9 +43,13 @@ def make_handler(fixture_dir: str):
             if parsed.path.startswith("/pdfs/"):
                 fp = os.path.join(fixture_dir, parsed.path.lstrip("/"))
                 if not os.path.exists(fp):
-                    self.send_response(404)
-                    self.end_headers()
-                    return
+                    fallback = os.path.join(fixture_dir, "pdfs", "sample.pdf")
+                    if os.path.exists(fallback):
+                        fp = fallback
+                    else:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
                 with open(fp, "rb") as f:
                     body = f.read()
                 self.send_response(200)
