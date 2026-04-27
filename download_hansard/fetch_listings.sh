@@ -49,12 +49,16 @@ discover_total_pages() {
 TOTAL_PAGES="$(discover_total_pages)" || exit 1
 echo "fetch_listings: total_pages=$TOTAL_PAGES"
 
-# --- Decide tail set ---------------------------------------------------------
+# --- Decide refetch set ------------------------------------------------------
+# The Vic Parliament API is REVERSE-chronological: page 1 has the newest
+# debates, page TOTAL has the oldest (1851). HANSARD_TAIL_REFETCH names the
+# count of "most recent" pages we always refetch, which means pages 1..N --
+# the head of the pagination, not the numerically-tail end.
 if [ -n "${HANSARD_FULL_REFETCH:-}" ]; then
-    TAIL_START=1
+    REFETCH_END="$TOTAL_PAGES"
 else
-    TAIL_START=$(( TOTAL_PAGES - TAIL_REFETCH + 1 ))
-    [ "$TAIL_START" -lt 1 ] && TAIL_START=1
+    REFETCH_END="$TAIL_REFETCH"
+    [ "$REFETCH_END" -gt "$TOTAL_PAGES" ] && REFETCH_END="$TOTAL_PAGES"
 fi
 
 # --- Fetch loop --------------------------------------------------------------
@@ -87,7 +91,7 @@ for ((page=1; page<=TOTAL_PAGES; page++)); do
     out="$PAGES_DIR/page_${padded}.json"
 
     must_refetch=0
-    if [ "$page" -ge "$TAIL_START" ]; then
+    if [ "$page" -le "$REFETCH_END" ]; then
         must_refetch=1
     fi
 
@@ -96,7 +100,7 @@ for ((page=1; page<=TOTAL_PAGES; page++)); do
     fi
 
     if ! fetch_one "$page"; then
-        # Don't increment failures for tail refetches that already had valid content
+        # Don't increment failures for refetches that already had valid content.
         if ! is_valid_json "$out"; then
             failures=$((failures + 1))
         fi

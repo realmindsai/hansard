@@ -89,6 +89,35 @@ teardown() {
     [ "$output" = "false" ]
 }
 
+@test "fetch_listings: refetch targets the lowest-numbered (newest) pages, not highest" {
+    # Reverse-chronological pagination: page 1 = newest, last page = oldest.
+    # With HANSARD_TAIL_REFETCH=1 and TOTAL_PAGES=3, only page 1 should be
+    # refetched. Pre-seed all 3 pages with distinct stale markers; verify only
+    # page 1 loses its marker.
+    mkdir -p "$TEST_TMP/pages"
+    for n in 1 2 3; do
+        printf '{"result":{"totalCount":25,"hits":[{"stale_page":%d}]}}' "$n" \
+            > "$TEST_TMP/pages/page_000${n}.json"
+    done
+
+    HANSARD_API_BASE="http://127.0.0.1:$FIXTURE_PORT" \
+    HANSARD_PAGES_DIR="$TEST_TMP/pages" \
+    HANSARD_TAIL_REFETCH=1 \
+    HANSARD_SLEEP=0 \
+        run "$DH_DIR/fetch_listings.sh"
+    [ "$status" -eq 0 ]
+
+    # Page 1: refetched -> stale marker gone.
+    run jq -r '.result.hits[0].stale_page // "absent"' "$TEST_TMP/pages/page_0001.json"
+    [ "$output" = "absent" ]
+
+    # Pages 2 and 3: untouched -> stale markers still present.
+    run jq -r '.result.hits[0].stale_page' "$TEST_TMP/pages/page_0002.json"
+    [ "$output" = "2" ]
+    run jq -r '.result.hits[0].stale_page' "$TEST_TMP/pages/page_0003.json"
+    [ "$output" = "3" ]
+}
+
 @test "fetch_listings: atomic write leaves no .tmp files behind" {
     HANSARD_API_BASE="http://127.0.0.1:$FIXTURE_PORT" \
     HANSARD_PAGES_DIR="$TEST_TMP/pages" \
