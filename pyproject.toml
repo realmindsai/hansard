@@ -16,6 +16,7 @@ dependencies = [
     "click>=8.0.0",
     "httpx>=0.28.1",
     "selectolax>=0.4.7",
+    "psycopg2-binary>=2.9.12",
 ]
 
 [project.scripts]
