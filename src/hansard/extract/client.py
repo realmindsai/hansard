@@ -197,6 +197,27 @@ class HansardClient:
             time.sleep(self.sleep_s)
         return body
 
+    def fetch_detail(self, cache_key: str, api_uuid: str, api_doc_index: int) -> str:
+        """Fetch a /isysquery/<uuid>/<n>/doc/ detail page.
+
+        Same cache + retry semantics as get_cached, but uses DETAIL_URL_TEMPLATE
+        instead of BASE_URL.
+        """
+        target = self._resolve_cache_target(cache_key)
+        if target.exists():
+            return target.read_text("utf-8", errors="replace")
+        if self.offline:
+            raise RuntimeError(f"cache miss for {cache_key} and offline=True")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        url = self.DETAIL_URL_TEMPLATE.format(uuid=api_uuid, n=api_doc_index)
+        body = self._fetch_url_with_retry(url)
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        tmp.write_text(body, encoding="utf-8")
+        os.replace(tmp, target)
+        if self.sleep_s > 0:
+            time.sleep(self.sleep_s)
+        return body
+
     def invalidate_date(self, sitting_date: date) -> None:
         """Remove all cached enum + detail files for a sitting date.
 

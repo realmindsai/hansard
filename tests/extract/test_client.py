@@ -307,3 +307,20 @@ def test_fetch_enum_page_subsequent_cache_hit(cache_dir):
         "enum/2024-08-14_p02.html", api_uuid="any", start=11, end=20,
     )
     assert body == "<html>cached_page2</html>"
+
+
+def test_fetch_detail_uses_detail_template(cache_dir):
+    """fetch_detail fetches /isysquery/<uuid>/<n>/doc/."""
+    import httpx
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(200, text="<html>detail</html>")
+
+    transport = httpx.MockTransport(handler)
+    client = HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0,
+                           rate=TokenBucket(rate_per_sec=1000))
+    body = client.fetch_detail("detail/2024-08-14/001.html", api_uuid="abc-uuid-123", api_doc_index=7)
+    assert body == "<html>detail</html>"
+    assert "/isysquery/abc-uuid-123/7/doc/" in captured["url"]
