@@ -1,11 +1,128 @@
-"""
-Main CLI entry point for hansard processing.
-"""
-from .commands import cli
+"""hansard <subcommand> CLI."""
+from __future__ import annotations
 
-def main():
-    """Main CLI entry point."""
-    cli()
+import logging
+import os
+import sys
+from datetime import date, datetime
+from pathlib import Path
 
-if __name__ == '__main__':
+import click
+
+from hansard.extract.client import HansardClient, TokenBucket
+from hansard.extract.orchestrator import extract_one_day, extract_range
+from hansard.extract.store import open_db
+
+
+def _parse_date(s: str) -> date:
+    if s == "today":
+        return date.today()
+    return datetime.strptime(s, "%Y-%m-%d").date()
+
+
+@click.group()
+@click.option("--cache-dir", default=lambda: os.environ.get("HANSARD_CACHE_DIR", "/tank/hansard_cache"),
+              show_default=True, type=click.Path(path_type=Path))
+@click.option("--rate", default=5.0, show_default=True, help="HTTP requests per second cap.")
+@click.option("--workers", default=5, show_default=True, help="Concurrent detail fetches.")
+@click.option("--verbose", "-v", is_flag=True)
+@click.pass_context
+def cli(ctx, cache_dir, rate, workers, verbose):
+    """Hansard pipeline CLI."""
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    ctx.ensure_object(dict)
+    ctx.obj["cache_dir"] = cache_dir
+    ctx.obj["rate"] = rate
+    ctx.obj["workers"] = workers
+
+
+@cli.command()
+@click.option("--since", required=True, callback=lambda c, p, v: _parse_date(v))
+@click.option("--end", default="today", callback=lambda c, p, v: _parse_date(v))
+@click.option("--batch-size", default=100, show_default=True)
+@click.option("--dry-run-no-write", is_flag=True, help="Enumerate + parse but skip Postgres writes.")
+@click.pass_context
+def extract(ctx, since, end, batch_size, dry_run_no_write):
+    """Extract speeches from the API into Postgres for the given date range."""
+    min_parse_rate = float(os.environ.get("HANSARD_MIN_PARSE_RATE", "0.8"))
+
+    halve_signal = {"halved": False}
+    def on_throttle():
+        if not halve_signal["halved"]:
+            halve_signal["halved"] = True
+            click.echo("WARNING: 429 received — halving worker count for the rest of the run", err=True)
+            ctx.obj["workers"] = max(1, ctx.obj["workers"] // 2)
+
+    client = HansardClient(
+        cache_dir=ctx.obj["cache_dir"],
+        rate=TokenBucket(rate_per_sec=ctx.obj["rate"]),
+        on_throttle=on_throttle,
+    )
+
+    if dry_run_no_write:
+        from hansard.extract.dry_run import NoopConn
+        click.echo("dry-run: enumerating + parsing, NO Postgres writes")
+        conn = NoopConn()
+        out = extract_range(
+            client=client, conn=conn, since=since, until=end,
+            batch_size=batch_size, detail_workers=ctx.obj["workers"],
+            min_parse_rate=min_parse_rate,
+        )
+        total_speeches = sum(out.values())
+        click.echo(f"dry-run done: {len(out)} days enumerated, {total_speeches} speeches parsed (none written)")
+        sys.exit(0)
+
+    with open_db() as conn:
+        out = extract_range(
+            client=client, conn=conn, since=since, until=end,
+            batch_size=batch_size, detail_workers=ctx.obj["workers"],
+            min_parse_rate=min_parse_rate,
+        )
+        # Caller-owned commit per the store contract.
+        conn.commit()
+    total_speeches = sum(out.values())
+    click.echo(f"done: {len(out)} days extracted, {total_speeches} speeches")
+
+
+@cli.command("reset-day")
+@click.argument("sitting_date", type=str)
+@click.pass_context
+def reset_day(ctx, sitting_date: str):
+    """Invalidate cache and extraction_log entry for one day so it re-extracts.
+
+    Note: chunks deletes cascade via the chunks_speech_id_fkey ON DELETE CASCADE.
+    """
+    d = _parse_date(sitting_date)
+    client = HansardClient(cache_dir=ctx.obj["cache_dir"], offline=True)
+    client.invalidate_date(d)
+    with open_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM extraction_log WHERE sitting_date = %s", (d,))
+            cur.execute("DELETE FROM speeches WHERE date = %s AND source_method = 'api'", (d,))
+        conn.commit()
+    click.echo(f"reset {d}: cache + extraction_log + speeches cleared")
+
+
+@cli.command()
+@click.pass_context
+def verify(ctx):
+    """Print extraction-log summary: counts by completion status."""
+    with open_db() as conn, conn.cursor() as cur:
+        cur.execute("""
+            SELECT
+                count(*) FILTER (WHERE completed = true) AS done,
+                count(*) FILTER (WHERE completed = false) AS pending,
+                sum(speech_count) FILTER (WHERE completed = true) AS total_speeches
+            FROM extraction_log
+        """)
+        done, pending, total_speeches = cur.fetchone()
+    click.echo(f"completed days: {done}")
+    click.echo(f"pending days:   {pending}")
+    click.echo(f"total speeches: {total_speeches or 0}")
+
+
+if __name__ == "__main__":
     cli()
