@@ -5,6 +5,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -67,6 +68,9 @@ class HansardClient:
         offline: bool = False,
         user_agent: str = DEFAULT_USER_AGENT,
         rate: TokenBucket | None = None,
+        max_retries: int = 3,
+        backoff_base_s: float = 1.0,
+        on_throttle: Callable[[], None] | None = None,
     ):
         self.cache_dir = Path(cache_dir).resolve()
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -75,6 +79,9 @@ class HansardClient:
         self.user_agent = user_agent
         self.rate = rate or TokenBucket(rate_per_sec=5.0)
         self.offline = offline
+        self.max_retries = max_retries
+        self.backoff_base_s = backoff_base_s
+        self.on_throttle = on_throttle
         self._explicit_transport = transport
         self._client: httpx.Client | None = None
         self._cleanup_stale_tmp()
@@ -105,6 +112,49 @@ class HansardClient:
             raise ValueError(f"cache_key {cache_key!r} resolves outside cache_dir")
         return target
 
+    @staticmethod
+    def _is_retryable(exc: Exception) -> bool:
+        if isinstance(exc, httpx.TransportError):
+            return True
+        if isinstance(exc, httpx.HTTPStatusError):
+            code = exc.response.status_code
+            return code == 429 or code >= 500
+        return False
+
+    def _fetch_with_retry(self, params: dict) -> str:
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                self.rate.consume()
+                client = self._ensure_client()
+                r = client.get(self.BASE_URL, params=params)
+                if r.status_code == 429:
+                    logger.warning(
+                        "429 from upstream on attempt %d; backing off", attempt + 1
+                    )
+                    if self.on_throttle is not None:
+                        self.on_throttle()
+                    raise httpx.HTTPStatusError(
+                        "rate limited", request=r.request, response=r
+                    )
+                r.raise_for_status()
+                return r.text
+            except (httpx.TransportError, httpx.HTTPStatusError) as e:
+                last_exc = e
+                if not self._is_retryable(e):
+                    raise
+                if attempt < self.max_retries:
+                    wait = self.backoff_base_s * (2 ** attempt)
+                    if isinstance(e, httpx.HTTPStatusError):
+                        ra = e.response.headers.get("Retry-After")
+                        if ra and ra.isdigit():
+                            wait = float(ra)
+                    time.sleep(wait)
+                    continue
+                raise
+        assert last_exc is not None  # unreachable
+        raise last_exc
+
     def get_cached(self, cache_key: str, params: dict) -> str:
         target = self._resolve_cache_target(cache_key)
         if target.exists():
@@ -112,11 +162,7 @@ class HansardClient:
         if self.offline:
             raise RuntimeError(f"cache miss for {cache_key} and offline=True")
         target.parent.mkdir(parents=True, exist_ok=True)
-        self.rate.consume()
-        client = self._ensure_client()
-        r = client.get(self.BASE_URL, params=params)
-        r.raise_for_status()
-        body = r.text
+        body = self._fetch_with_retry(params)
         tmp = target.with_suffix(target.suffix + ".tmp")
         tmp.write_text(body, encoding="utf-8")
         os.replace(tmp, target)

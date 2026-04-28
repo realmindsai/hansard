@@ -131,3 +131,123 @@ def test_context_manager_closes_on_exit(cache_dir):
         c.get_cached("b.html", params={})
         assert c._client is not None
     assert c._client is None
+
+
+def test_retry_on_5xx_then_succeeds(cache_dir):
+    """Server returns 503 twice, then 200; client succeeds with the 200 body."""
+    import httpx
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] < 3:
+            return httpx.Response(503, text="busy")
+        return httpx.Response(200, text="ok")
+
+    transport = httpx.MockTransport(handler)
+    from hansard.extract.client import TokenBucket
+    client = HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0,
+                           rate=TokenBucket(rate_per_sec=1000),
+                           backoff_base_s=0.001)
+    out = client.get_cached("enum/x.html", params={})
+    assert out == "ok"
+    assert calls["n"] == 3
+
+
+def test_retry_exhausts_then_raises(cache_dir):
+    """After max_retries failures, get_cached raises."""
+    import httpx
+    from hansard.extract.client import TokenBucket
+    transport = httpx.MockTransport(lambda r: httpx.Response(503, text="still busy"))
+    client = HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0,
+                           max_retries=2, backoff_base_s=0.001,
+                           rate=TokenBucket(rate_per_sec=1000))
+    with pytest.raises(httpx.HTTPStatusError):
+        client.get_cached("enum/y.html", params={})
+
+
+def test_429_triggers_retry_with_warning(cache_dir, caplog):
+    """429 is retried (with backoff) and emits a warning so operators see throttling."""
+    import logging
+    import httpx
+    from hansard.extract.client import TokenBucket
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        return httpx.Response(200, text="ok") if calls["n"] >= 2 else httpx.Response(429, text="slow down")
+
+    transport = httpx.MockTransport(handler)
+    client = HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0,
+                           backoff_base_s=0.001,
+                           rate=TokenBucket(rate_per_sec=1000))
+    with caplog.at_level(logging.WARNING):
+        out = client.get_cached("enum/z.html", params={})
+    assert out == "ok"
+    assert any("429" in r.getMessage() for r in caplog.records)
+
+
+def test_429_honours_retry_after_header(cache_dir):
+    """If 429 includes Retry-After, sleep that many seconds before retry."""
+    import time as _time
+    import httpx
+    from hansard.extract.client import TokenBucket
+    calls = {"n": 0, "first_t": None, "second_t": None}
+
+    def handler(request):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            calls["first_t"] = _time.monotonic()
+            return httpx.Response(429, text="slow down", headers={"Retry-After": "1"})
+        calls["second_t"] = _time.monotonic()
+        return httpx.Response(200, text="ok")
+
+    transport = httpx.MockTransport(handler)
+    client = HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0,
+                           backoff_base_s=0.001,
+                           rate=TokenBucket(rate_per_sec=1000))
+    out = client.get_cached("enum/ra.html", params={})
+    assert out == "ok"
+    gap = calls["second_t"] - calls["first_t"]
+    assert 0.9 < gap < 1.5, f"expected ~1s gap from Retry-After, got {gap:.3f}s"
+
+
+def test_4xx_other_does_not_retry(cache_dir):
+    """A 404 is permanent; client raises immediately without retry."""
+    import httpx
+    from hansard.extract.client import TokenBucket
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        return httpx.Response(404, text="not found")
+
+    transport = httpx.MockTransport(handler)
+    client = HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0,
+                           max_retries=5, backoff_base_s=0.001,
+                           rate=TokenBucket(rate_per_sec=1000))
+    with pytest.raises(httpx.HTTPStatusError):
+        client.get_cached("enum/missing.html", params={})
+    assert calls["n"] == 1, f"expected 1 call (no retry on 404), got {calls['n']}"
+
+
+def test_on_throttle_callback_fires_on_429(cache_dir):
+    """The orchestrator hooks on_throttle to halve worker count; verify it fires."""
+    import httpx
+    from hansard.extract.client import TokenBucket
+    fired: list[int] = []
+
+    def handler(request):
+        return httpx.Response(429, text="slow down")
+
+    transport = httpx.MockTransport(handler)
+    client = HansardClient(
+        cache_dir=cache_dir, transport=transport, sleep_s=0,
+        max_retries=0,
+        backoff_base_s=0.001,
+        rate=TokenBucket(rate_per_sec=1000),
+        on_throttle=lambda: fired.append(1),
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        client.get_cached("enum/q.html", params={})
+    assert fired == [1], f"on_throttle should fire exactly once on 429, got {fired}"
