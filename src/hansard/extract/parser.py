@@ -11,6 +11,12 @@ from .models import SpeechRef, SpeechDetail
 
 _ISYSQUERY_RE = re.compile(r"/isysquery/([a-f0-9-]+)/(\d+)/doc/")
 _PARTY_RE = re.compile(r"\(([A-Z]{2,5})\)\s*$")
+_SPEAKER_PREFIX_RE = re.compile(
+    r"^\s*([A-Z][A-Za-z]+\s+[A-Z][A-Z]+)"      # First Last (formal name in mixed-case + ALL-CAPS surname)
+    r"\s+\(([^)]+)\)"                            # (Electorate or other parenthetical)
+    r"(?:\s+\((\d{1,2}:\d{2})\))?"              # optional (HH:MM)
+    r"\s*[:\-]"                                  # colon or dash separator
+)
 
 
 def _clean_member(text: str) -> tuple[str, str]:
@@ -121,5 +127,45 @@ def parse_enum_page(html: str, sitting_date: date, starting_sequence_id: int = 1
 
 
 def parse_detail_page(html: str) -> SpeechDetail:
-    """Stub — implemented in Task 3.3."""
-    raise NotImplementedError
+    """Extract body + speaker prefix from a /isysquery/<uuid>/<n>/doc/ page.
+
+    The detail page wraps the speech in ``div.speech-content``. Inside that
+    div the actual speech turns are ``<p>`` paragraphs; the div also contains
+    a JS-driven "Search terms:" banner (``<script>``) and a block of
+    ``<meta>`` tags carrying record metadata. We strip the banner/meta and
+    extract the paragraph text. If no ``<p>`` paragraphs exist, we fall back
+    to the cleaned text content of the div.
+    """
+    tree = HTMLParser(html)
+    nodes = tree.css("div.speech-content")
+    body_text = ""
+    if nodes:
+        # Use the last speech-content node — when the page contains both a
+        # banner div and a content div, the body lives in the latter.
+        node = nodes[-1]
+        # Strip out non-speech noise that lives inside the same div.
+        for noisy in node.css("script, style, meta"):
+            noisy.decompose()
+        ps = node.css("p")
+        if ps:
+            body_text = " ".join(p.text(separator=" ") for p in ps)
+        else:
+            body_text = node.text(separator=" ")
+    body_text = re.sub(r"\s+", " ", body_text).strip()
+
+    m = _SPEAKER_PREFIX_RE.match(body_text)
+    if m:
+        speaker_formal = m.group(1).strip()
+        speaker_electorate = m.group(2).strip()
+        time_of_day = (m.group(3) or "").strip()
+    else:
+        speaker_formal = ""
+        speaker_electorate = ""
+        time_of_day = ""
+
+    return SpeechDetail(
+        body_text=body_text,
+        speaker_formal=speaker_formal,
+        speaker_electorate=speaker_electorate,
+        time_of_day=time_of_day,
+    )
