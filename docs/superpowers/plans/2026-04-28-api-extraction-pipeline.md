@@ -3247,20 +3247,54 @@ EOF
 
 - [ ] **Step 4: Rename on-disk SQLite DBs (deviation from spec — safer)**
 
-The spec step 11 says "delete `parliament_hansard.db`". This plan **renames** instead, preserving a 7-day grace window for rollback. After 7 days of healthy operation, follow up with the deletion in Task 7.7.
+The spec step 11 says "delete `parliament_hansard.db`". This plan **renames** instead, preserving a 7-day grace window for rollback. The actual deletion is scheduled via `at` on each machine immediately after the rename, so the cleanup is self-orchestrating — no human follow-up required, no separate calendar reminder to forget.
 
-Run:
+Run on totoro:
 ```bash
 ssh totoro 'cd /tank/code/hansard && \
   ls -la parliament_hansard.db && \
-  mv parliament_hansard.db parliament_hansard.db.deleted_$(date -I) && \
-  echo "totoro: SQLite DB renamed; rm in Task 7.7 after 7-day grace window"'
-
-# Local
-[ -f /Users/dewoller/code/personal/hansard/parliament_hansard.db ] && \
-  mv /Users/dewoller/code/personal/hansard/parliament_hansard.db \
-     /Users/dewoller/code/personal/hansard/parliament_hansard.db.deleted_$(date -I)
+  TODAY=$(date -I) && \
+  mv parliament_hansard.db parliament_hansard.db.deleted_${TODAY} && \
+  CLEANUP_DATE=$(date -I -d "+7 days") && \
+  at 09:00 ${CLEANUP_DATE} <<EOF
+cd /tank/code/hansard
+# Pre-flight: verify Phase 1c is still in place before deleting
+if ! git log --oneline -50 | grep -q "Update CLAUDE.md to reflect API-extraction"; then
+  echo "Phase 1c CLAUDE.md commit missing — aborting cleanup" | mail -s "hansard SQLite cleanup ABORTED on totoro" dewoller@gmail.com
+  exit 1
+fi
+if ! curl -fsS https://hansard.realmindsai.com.au/ -o /dev/null; then
+  echo "Web UI not responding — aborting cleanup" | mail -s "hansard SQLite cleanup ABORTED on totoro" dewoller@gmail.com
+  exit 1
+fi
+if ! systemctl is-active hansard.service | grep -q active; then
+  echo "hansard.service not active — aborting cleanup" | mail -s "hansard SQLite cleanup ABORTED on totoro" dewoller@gmail.com
+  exit 1
+fi
+# All checks pass; proceed with the deletion
+rm -v parliament_hansard.db.deleted_* 2>&1 | mail -s "hansard SQLite cleanup DONE on totoro" dewoller@gmail.com
+EOF
+  echo "totoro: SQLite DB renamed; cleanup at-job scheduled for ${CLEANUP_DATE} 09:00"'
 ```
+
+Then locally on dewlap4:
+```bash
+TODAY=$(date -I)
+LOCAL_DB=/Users/dewoller/code/personal/hansard/parliament_hansard.db
+if [ -f "$LOCAL_DB" ]; then
+  mv "$LOCAL_DB" "${LOCAL_DB}.deleted_${TODAY}"
+  CLEANUP_DATE=$(date -I -v+7d 2>/dev/null || date -I -d "+7 days")  # macOS vs GNU date
+  echo "rm -v ${LOCAL_DB}.deleted_*" | at 09:00 "$CLEANUP_DATE"
+  echo "dewlap4: SQLite DB renamed; cleanup at-job scheduled for ${CLEANUP_DATE} 09:00"
+fi
+```
+
+Verify the at-jobs are queued:
+```bash
+ssh totoro 'atq'
+atq  # local
+```
+Expected: one queued job per machine, dated 7 days hence.
 
 - [ ] **Step 5: Push deletions**
 
@@ -3270,22 +3304,6 @@ Run: `git push origin master && ssh totoro 'cd /tank/code/hansard && git pull --
 
 Run: `ssh totoro 'sudo systemctl restart hansard.service && sleep 5 && systemctl is-active hansard.service && curl -fsS https://hansard.realmindsai.com.au/ -o /dev/null -w "%{http_code}\n"'`
 Expected: `active` and `200`.
-
-### Task 7.6.5: Final cleanup of renamed SQLite files (after 7-day grace)
-
-**Schedule this task for a date 7+ days after Task 7.5 step 4 completes.** Use the schedule skill or a manual reminder.
-
-- [ ] **Step 1: Confirm web UI has been healthy for 7+ days**
-
-Check `extraction_log` and the live UI; no rollback needed.
-
-- [ ] **Step 2: Remove the renamed SQLite files**
-
-```bash
-ssh totoro 'cd /tank/code/hansard && rm parliament_hansard.db.deleted_*'
-[ -f /Users/dewoller/code/personal/hansard/parliament_hansard.db.deleted_* ] && \
-  rm /Users/dewoller/code/personal/hansard/parliament_hansard.db.deleted_*
-```
 
 ### Task 7.6: Update CLAUDE.md
 
@@ -3320,7 +3338,9 @@ git push origin master
 
 ## Done
 
-After Task 7.6, Phase 1 is complete. Verification gates:
+After Task 7.6, Phase 1 is complete. The at-jobs scheduled in Task 7.5 step 4 will fire 7 days later and email the result; no further human action required for the SQLite-file cleanup.
+
+Verification gates:
 - `extraction_log` shows ≥ ~250 completed days for 2016-present.
 - `speeches` source_method='api' ≥ 100k rows.
 - `speakers` table has 200–400 distinct members.
