@@ -154,3 +154,40 @@ def pending_dates(conn, *, since: date_t, until: date_t) -> List[date_t]:
     with conn.cursor() as cur:
         cur.execute(sql, (since, until))
         return [row[0] for row in cur.fetchall()]
+
+
+_REBUILD_SPEAKERS_SQL = """
+TRUNCATE speakers;
+INSERT INTO speakers (name, formal_name, party, electorate, houses,
+                     first_seen, last_seen, speech_count)
+SELECT
+    lower(trim(speaker)) AS name,
+    -- pick the most recent formal_name observed
+    (array_agg(speaker_formal ORDER BY date DESC NULLS LAST)
+        FILTER (WHERE speaker_formal IS NOT NULL AND speaker_formal <> ''))[1] AS formal_name,
+    -- mode of party
+    (array_agg(speaker_party ORDER BY date DESC NULLS LAST)
+        FILTER (WHERE speaker_party IS NOT NULL AND speaker_party <> ''))[1] AS party,
+    (array_agg(speaker_electorate ORDER BY date DESC NULLS LAST)
+        FILTER (WHERE speaker_electorate IS NOT NULL AND speaker_electorate <> ''))[1] AS electorate,
+    array_agg(DISTINCT house) FILTER (WHERE house IS NOT NULL AND house <> '') AS houses,
+    min(date) AS first_seen,
+    max(date) AS last_seen,
+    count(*) AS speech_count
+FROM speeches
+WHERE source_method = 'api'
+  AND speaker IS NOT NULL AND trim(speaker) <> ''
+GROUP BY lower(trim(speaker));
+"""
+
+
+def rebuild_speakers(conn) -> int:
+    """Wipe and rebuild the speakers table from speeches aggregation. Returns row count.
+
+    Does NOT commit. The caller owns the transaction boundary.
+    """
+    with conn.cursor() as cur:
+        cur.execute(_REBUILD_SPEAKERS_SQL)
+        cur.execute("SELECT count(*) FROM speakers")
+        n = cur.fetchone()[0]
+    return n

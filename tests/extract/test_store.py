@@ -6,6 +6,7 @@ from hansard.extract.store import upsert_speech
 from hansard.extract.store import (
     log_attempt_started, log_attempt_failed, log_attempt_completed, pending_dates,
 )
+from hansard.extract.store import rebuild_speakers
 
 
 def _ref(seq=1, uuid="abc-123", doc=1):
@@ -84,3 +85,30 @@ def test_pending_dates_excludes_completed(conn):
     pending = pending_dates(conn, since=date(2099, 2, 5), until=date(2099, 2, 6))
     assert date(2099, 2, 5) not in pending
     assert date(2099, 2, 6) in pending
+
+
+def test_rebuild_speakers_aggregates_from_speeches(conn):
+    # Insert two speeches by the same person on the same day, one in each chamber over two dates.
+    upsert_speech(conn, _ref(seq=10, uuid="u1", doc=1), _detail(), raw_html_path="x")
+    r2 = SpeechRef(
+        api_uuid="u2", api_doc_index=1, sequence_id=11,
+        house="Legislative Assembly", speaker_name="Test Member",
+        speaker_party="LIB", activity_type="Bills",
+        debate_title="OTHER", pdf_url="https://e/y.pdf",
+        sitting_date=date(2099, 1, 2),
+    )
+    upsert_speech(conn, r2, _detail(), raw_html_path="y")
+    rebuild_speakers(conn)
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT name, party, electorate, houses, speech_count, first_seen, last_seen
+            FROM speakers WHERE name = 'test member'
+        """)
+        row = cur.fetchone()
+    assert row is not None
+    name, party, elec, houses, sc, fs, ls = row
+    assert party == "LIB"
+    assert sc == 2
+    assert sorted(houses) == ["Legislative Assembly", "Legislative Council"]
+    # speeches.date is TEXT in the existing schema (per CLAUDE.md), so first_seen/last_seen come back as strings.
+    assert fs == "2099-01-01" and ls == "2099-01-02"
