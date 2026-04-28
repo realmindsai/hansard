@@ -59,6 +59,8 @@ class HansardClient:
     """
 
     BASE_URL = "https://hansard.parliament.vic.gov.au/search"
+    DETAIL_URL_TEMPLATE = "https://hansard.parliament.vic.gov.au/isysquery/{uuid}/{n}/doc/"
+    ENUM_PAGE_URL_TEMPLATE = "https://hansard.parliament.vic.gov.au/isysquery/{uuid}/{start}-{end}/list/"
     DEFAULT_USER_AGENT = "hansard-extract/1.0 (dewoller@gmail.com)"
 
     def __init__(
@@ -123,16 +125,16 @@ class HansardClient:
             return code == 429 or code >= 500
         return False
 
-    def _fetch_with_retry(self, params: dict) -> str:
+    def _fetch_url_with_retry(self, url: str, params: dict | None = None) -> str:
         last_exc: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
                 self.rate.consume()
                 client = self._ensure_client()
-                r = client.get(self.BASE_URL, params=params)
+                r = client.get(url, params=params or {})
                 if r.status_code == 429:
                     logger.warning(
-                        "429 from upstream on attempt %d; backing off", attempt + 1
+                        "429 on attempt %d for %s", attempt + 1, url
                     )
                     if self.on_throttle is not None:
                         self.on_throttle()
@@ -164,7 +166,30 @@ class HansardClient:
         if self.offline:
             raise RuntimeError(f"cache miss for {cache_key} and offline=True")
         target.parent.mkdir(parents=True, exist_ok=True)
-        body = self._fetch_with_retry(params)
+        body = self._fetch_url_with_retry(self.BASE_URL, params)
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        tmp.write_text(body, encoding="utf-8")
+        os.replace(tmp, target)
+        if self.sleep_s > 0:
+            time.sleep(self.sleep_s)
+        return body
+
+    def fetch_enum_page_subsequent(
+        self, cache_key: str, api_uuid: str, start: int, end: int
+    ) -> str:
+        """Fetch a path-based pagination page (strategy A from the probe).
+
+        Used by the orchestrator for pages 2+ of a day's enumeration.
+        Page 1 still uses get_cached() against /search; pages 2+ use this.
+        """
+        target = self._resolve_cache_target(cache_key)
+        if target.exists():
+            return target.read_text("utf-8", errors="replace")
+        if self.offline:
+            raise RuntimeError(f"cache miss for {cache_key} and offline=True")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        url = self.ENUM_PAGE_URL_TEMPLATE.format(uuid=api_uuid, start=start, end=end)
+        body = self._fetch_url_with_retry(url)
         tmp = target.with_suffix(target.suffix + ".tmp")
         tmp.write_text(body, encoding="utf-8")
         os.replace(tmp, target)

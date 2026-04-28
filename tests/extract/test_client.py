@@ -274,3 +274,36 @@ def test_invalidate_date_removes_enum_and_detail_files(cache_dir):
     assert (cache_dir / "enum" / "2024-08-15_p01.html").exists()
     assert not (cache_dir / "detail" / "2024-08-14").exists()
     assert (cache_dir / "detail" / "2024-08-15" / "001.html").exists()
+
+
+def test_fetch_enum_page_subsequent_uses_path_template(cache_dir):
+    """fetch_enum_page_subsequent fetches /isysquery/<uuid>/<start>-<end>/list/."""
+    import httpx
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(200, text="<html>page2</html>")
+
+    transport = httpx.MockTransport(handler)
+    client = HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0,
+                           rate=TokenBucket(rate_per_sec=1000))
+    body = client.fetch_enum_page_subsequent(
+        "enum/2024-08-14_p02.html", api_uuid="abc-uuid-123", start=11, end=20,
+    )
+    assert body == "<html>page2</html>"
+    assert "/isysquery/abc-uuid-123/11-20/list/" in captured["url"]
+
+
+def test_fetch_enum_page_subsequent_cache_hit(cache_dir):
+    """Cache hit short-circuits, no network call."""
+    cache_dir.mkdir()
+    target = cache_dir / "enum" / "2024-08-14_p02.html"
+    target.parent.mkdir(parents=True)
+    target.write_text("<html>cached_page2</html>", encoding="utf-8")
+
+    client = HansardClient(cache_dir=cache_dir, offline=True, sleep_s=0)
+    body = client.fetch_enum_page_subsequent(
+        "enum/2024-08-14_p02.html", api_uuid="any", start=11, end=20,
+    )
+    assert body == "<html>cached_page2</html>"
