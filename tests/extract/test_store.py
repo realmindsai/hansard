@@ -3,6 +3,9 @@ from datetime import date
 
 from hansard.extract.models import SpeechRef, SpeechDetail
 from hansard.extract.store import upsert_speech
+from hansard.extract.store import (
+    log_attempt_started, log_attempt_failed, log_attempt_completed, pending_dates,
+)
 
 
 def _ref(seq=1, uuid="abc-123", doc=1):
@@ -46,3 +49,38 @@ def test_upsert_speech_is_idempotent(conn):
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM speeches WHERE date='2099-01-01' AND sequence_id=2")
         assert cur.fetchone()[0] == 1
+
+
+def test_log_attempt_started_creates_row(conn):
+    log_attempt_started(conn, date(2099, 2, 1), pages_total=3)
+    with conn.cursor() as cur:
+        cur.execute("SELECT pages_total, completed, attempt_count FROM extraction_log WHERE sitting_date='2099-02-01'")
+        row = cur.fetchone()
+    assert row == (3, False, 1)
+
+
+def test_log_attempt_completed_marks_done(conn):
+    log_attempt_started(conn, date(2099, 2, 2), pages_total=2)
+    log_attempt_completed(conn, date(2099, 2, 2), speech_count=42, detail_fetched=42)
+    with conn.cursor() as cur:
+        cur.execute("SELECT completed, speech_count, detail_fetched, last_error FROM extraction_log WHERE sitting_date='2099-02-02'")
+        completed, sc, df, err = cur.fetchone()
+    assert completed is True and sc == 42 and df == 42 and err is None
+
+
+def test_log_attempt_failed_records_error(conn):
+    log_attempt_started(conn, date(2099, 2, 3), pages_total=1)
+    log_attempt_failed(conn, date(2099, 2, 3), "boom")
+    with conn.cursor() as cur:
+        cur.execute("SELECT completed, last_error FROM extraction_log WHERE sitting_date='2099-02-03'")
+        completed, err = cur.fetchone()
+    assert completed is False and err == "boom"
+
+
+def test_pending_dates_excludes_completed(conn):
+    log_attempt_started(conn, date(2099, 2, 5), pages_total=1)
+    log_attempt_completed(conn, date(2099, 2, 5), speech_count=1, detail_fetched=1)
+    log_attempt_started(conn, date(2099, 2, 6), pages_total=1)  # not completed
+    pending = pending_dates(conn, since=date(2099, 2, 5), until=date(2099, 2, 6))
+    assert date(2099, 2, 5) not in pending
+    assert date(2099, 2, 6) in pending

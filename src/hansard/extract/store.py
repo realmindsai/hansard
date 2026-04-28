@@ -82,3 +82,75 @@ def upsert_speech(conn, ref: SpeechRef, detail: SpeechDetail, *, raw_html_path: 
     }
     with conn.cursor() as cur:
         cur.execute(_UPSERT_SQL, params)
+
+
+from datetime import date as date_t
+from typing import List
+
+
+def log_attempt_started(conn, sitting_date: date_t, *, pages_total: int) -> None:
+    """Mark a sitting date as in-progress. Does NOT commit; caller owns the txn."""
+    sql = """
+    INSERT INTO extraction_log (sitting_date, enumerated_at, pages_total, completed,
+                                last_attempt_at, attempt_count)
+    VALUES (%s, now(), %s, false, now(), 1)
+    ON CONFLICT (sitting_date) DO UPDATE SET
+        enumerated_at = now(),
+        pages_total = EXCLUDED.pages_total,
+        last_attempt_at = now(),
+        attempt_count = extraction_log.attempt_count + 1,
+        last_error = NULL
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (sitting_date, pages_total))
+
+
+def log_attempt_completed(conn, sitting_date: date_t, *, speech_count: int, detail_fetched: int) -> None:
+    """Mark complete. Does NOT commit."""
+    sql = """
+    INSERT INTO extraction_log (sitting_date, enumerated_at, speech_count, detail_fetched,
+                                completed, last_attempt_at, attempt_count, last_error)
+    VALUES (%s, now(), %s, %s, true, now(), 1, NULL)
+    ON CONFLICT (sitting_date) DO UPDATE SET
+        speech_count = EXCLUDED.speech_count,
+        detail_fetched = EXCLUDED.detail_fetched,
+        completed = true,
+        last_attempt_at = now(),
+        last_error = NULL
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (sitting_date, speech_count, detail_fetched))
+
+
+def log_attempt_failed(conn, sitting_date: date_t, error: str) -> None:
+    """Record a failure. Does NOT commit."""
+    sql = """
+    INSERT INTO extraction_log (sitting_date, last_error, last_attempt_at, completed, attempt_count)
+    VALUES (%s, %s, now(), false, 1)
+    ON CONFLICT (sitting_date) DO UPDATE SET
+        last_error = EXCLUDED.last_error,
+        last_attempt_at = now(),
+        attempt_count = extraction_log.attempt_count + 1
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (sitting_date, error[:8000]))
+
+
+def pending_dates(conn, *, since: date_t, until: date_t) -> List[date_t]:
+    """Return dates in [since, until] that are NOT marked completed.
+
+    Includes dates with no row in extraction_log at all (so first runs see them).
+    """
+    sql = """
+    WITH days AS (
+        SELECT generate_series(%s::date, %s::date, '1 day')::date AS d
+    )
+    SELECT days.d
+    FROM days
+    LEFT JOIN extraction_log el ON el.sitting_date = days.d
+    WHERE COALESCE(el.completed, false) = false
+    ORDER BY days.d
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (since, until))
+        return [row[0] for row in cur.fetchall()]
