@@ -59,8 +59,7 @@ For each calendar day in [2016-01-01, today]:
   4. End of day: mark sitting_date completed in extraction_log.
 
 After all days complete:
-  5. Recompute speakers table by aggregation over speeches.
-  6. Run web/db/embed.py to populate chunks + embeddings.
+  5. (Speakers rebuild + embeddings happen in the migration sequence — see Phase 1c step 10 and Phase 1b step 7. The orchestrator itself does not touch speakers or chunks.)
 ```
 
 ### Cache layout
@@ -138,11 +137,14 @@ CREATE TABLE extraction_log (
     detail_fetched   INTEGER,
     completed        BOOLEAN DEFAULT FALSE,
     last_error       TEXT,
-    last_attempt_at  TIMESTAMPTZ
+    last_attempt_at  TIMESTAMPTZ,
+    attempt_count    INTEGER DEFAULT 0    -- distinguishes transient from stuck days
 );
 ```
 
 The existing `speeches` columns `text`, `speaker`, `date`, `section_header`, `filename` are reused. `section_header` ≈ `debate_title` (kept for compatibility); `filename` becomes the relative cache path. `page_no`, `external_page` stay nullable for API-sourced rows.
+
+**FK confirmed:** the existing `chunks.speech_id` FK already declares `ON DELETE CASCADE` (per `web/db/schema.sql`), so the legacy-purge in step 9 of the migration sequence cleanly cascades chunk deletes. No additional ALTER needed.
 
 ### Stable identity
 
@@ -178,6 +180,7 @@ class HansardClient:
 class SpeechRef:
     api_uuid: str          # from /isysquery/<uuid>/<n>/doc/ href
     api_doc_index: int     # the <n>
+    sequence_id: int       # 1-indexed running counter across all enum pages of the day; assigned by orchestrator, not parser
     house: str
     speaker_name: str
     speaker_party: str
@@ -216,9 +219,10 @@ day-by-day loop      (sequential — keeps per-day state simple)
 
 ### Failure & resume
 
-- **Day-level atomicity**: if any detail fetch fails after retries, leave `extraction_log.completed=false`, record `last_error`, move on. Re-runs pick it up.
-- **Per-speech parse failures**: log + skip the speech, continue. Day completes only if ≥80% of refs parse successfully (configurable). A wholesale parser breakage (e.g., site redesign) fails the day loudly.
+- **Day-level atomicity**: if any detail fetch fails after retries, leave `extraction_log.completed=false`, record `last_error`, increment `attempt_count`, move on. Re-runs pick it up.
+- **Per-speech parse failures**: log + skip the speech, continue. Day completes only if the per-day parse-success ratio is ≥ `HANSARD_MIN_PARSE_RATE` (env var, default `0.8`). A wholesale parser breakage (e.g., site redesign) fails the day loudly.
 - **Speech UPSERTs are idempotent** on `(date, sequence_id)`. Re-running over a completed day is a no-op (cache hits + UPSERT no-ops).
+- The `--dry-run-no-write` flag (CLI-level, intercepted before the orchestrator's `store.upsert` call) lets the smoke E2E exercise the full enumeration + detail-parse path without touching Postgres.
 
 ### Politeness
 
@@ -233,7 +237,10 @@ day-by-day loop      (sequential — keeps per-day state simple)
 
 ### Phase 1a — Build & validate
 
-1. **Schema migration**: run the additive `ALTER TABLE`s above. Order matters: mark legacy rows *before* setting the `source_method` default.
+1. **Pre-flight checks**:
+   - Disk space: `df -h $HANSARD_CACHE_DIR` shows ≥ 50 GB free (38 GB estimated cache + headroom).
+   - FK confirmed: `\d chunks` in psql shows `"chunks_speech_id_fkey" FOREIGN KEY (speech_id) REFERENCES speeches(id) ON DELETE CASCADE`.
+   - **Schema migration**: run the additive `ALTER TABLE`s above. Order matters: mark legacy rows *before* setting the `source_method` default.
 2. **Backup**: `pg_dump --table=speeches --table=speakers --table=chunks --file=backup_pre_extract_2026-04-28.sql` on totoro. Insurance for the wipe in step 9.
 3. **Build** `src/hansard/extract/` + new `src/hansard/cli/main.py`.
 4. **Unit + integration tests pass.**
@@ -254,7 +261,7 @@ day-by-day loop      (sequential — keeps per-day state simple)
     - `src/hansard/web/` (dead SQLite web app)
     - `src/hansard/cli/{batch_processor,analyzers,commands}.py` (old contents)
     - `web/db/migrate.py`
-    - `deploy/hansard.service`, `deploy/hansard.env`
+    - `deploy/hansard.service`, `deploy/hansard.env` (stale: never installed on totoro; the live unit is `web/hansard.service`)
     - `parliament_hansard.db` on totoro and locally
     - `hansard2db.py`, `run_hansard2db.py`, `download_pdfs.sh` at repo root
 12. Update `CLAUDE.md` to reflect the new architecture.
