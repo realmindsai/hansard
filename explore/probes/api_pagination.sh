@@ -28,12 +28,15 @@ grep -oE 'href="[^"]*"' "$ART/p1_bs10.html" | grep -iE "page|next|isysquery" | s
   > "$ART/anchor_dump.txt"
 cat "$ART/anchor_dump.txt"
 
-# 3. Candidate A: /isysquery/<uuid>/<page>/results/
+# 3. Candidate A: path-based numeric-range list view.
+# The API uses /isysquery/<uuid>/<start>-<end>/list/ — NOT a /results/ page index.
+# Confirmed during the first probe run; ranges 1-100, 11-20, 21-30 all return real data.
 if [ -n "${UUID:-}" ]; then
-  for p in 2 3; do
-    curl -fsS -o "$ART/cand_path_p${p}.html" --user-agent "$UA" \
-      "https://hansard.parliament.vic.gov.au/isysquery/$UUID/$p/results/" || echo "  cand path p$p failed"
-    grep -oE '\b[0-9,]+\s+results?' "$ART/cand_path_p${p}.html" 2>/dev/null | head -1 || true
+  for range in 1-100 11-20 21-30; do
+    curl -fsS -o "$ART/cand_path_list_${range}.html" --user-agent "$UA" \
+      "https://hansard.parliament.vic.gov.au/isysquery/$UUID/${range}/list/" || echo "  cand path list ${range} failed"
+    echo -n "  list/${range}: "
+    grep -oE '\b[0-9,]+\s+results?' "$ART/cand_path_list_${range}.html" 2>/dev/null | head -1 || echo "(no result count)"
   done
 fi
 
