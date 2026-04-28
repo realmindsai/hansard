@@ -1,0 +1,19 @@
+=== Pre-flight checks for Hansard API extraction (run 2026-04-28T15:23:21+10:00) ===
+
+--- Step 1: Disk space on /tank ---
+tank            1.2T  256K  1.2T   1% /tank
+
+--- Step 2: chunks->speeches FK has ON DELETE CASCADE ---
+    "chunks_speech_id_fkey" FOREIGN KEY (speech_id) REFERENCES speeches(id) ON DELETE CASCADE
+
+
+--- Step 3: Take backup ---
+Backup date: 2026-04-28
+-rw-rw-r-- 1 dewoller dewoller 2.7G Apr 28 15:24 backup_pre_extract_2026-04-28.sql
+153c0aa53195ec69dc2e01bf0638e11ca00828d1231d764915c3395d4fb2e9dc  backup_pre_extract_2026-04-28.sql
+
+--- Step 4: Backup smoke test (head -c 4096 grep CREATE TABLE/COPY) ---
+CREATE TABLE public.chunks (
+CREATE TABLE public.speakers (
+CREATE TABLE public.speeches (
+COPY public.chunks (id, speech_id, chunk_index, chunk_text, embedding, metadata) FROM stdin;
