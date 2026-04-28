@@ -131,3 +131,29 @@ def extract_one_day(
 
     log_attempt_completed(conn, sitting_date, speech_count=len(refs), detail_fetched=successes)
     return successes
+
+
+def extract_range(
+    *, client: HansardClient, conn, since: date_t, until: date_t,
+    batch_size: int = 100, detail_workers: int = 5, min_parse_rate: float = 0.8,
+) -> dict[date_t, int]:
+    """Extract all pending sitting days in [since, until]. Returns {date: speech_count}.
+
+    Skips days already marked completed in extraction_log. Per-day failures
+    are logged but do NOT abort the run — failed days remain in pending state
+    and will be retried on the next call. Caller owns the transaction.
+    """
+    pending = pending_dates(conn, since=since, until=until)
+    out: dict[date_t, int] = {}
+    for d in pending:
+        try:
+            out[d] = extract_one_day(
+                client=client, conn=conn, sitting_date=d,
+                batch_size=batch_size, detail_workers=detail_workers,
+                min_parse_rate=min_parse_rate,
+            )
+        except Exception as e:
+            logger.error("%s: extraction failed: %s", d.isoformat(), e)
+            # Continue with the next day; the failed day stays in pending for next run.
+            continue
+    return out

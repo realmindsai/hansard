@@ -58,3 +58,17 @@ def test_extract_one_day_writes_speeches_and_marks_complete(fixtures_cache, conn
         cur.execute("SELECT count(*) FROM speeches "
                     "WHERE date='2099-01-14' AND source_method='api'")
         assert cur.fetchone()[0] == n
+
+
+def test_extract_range_skips_completed_days(fixtures_cache, conn):
+    """extract_range must skip dates already marked completed in extraction_log."""
+    from hansard.extract.client import HansardClient
+    from hansard.extract.orchestrator import extract_range
+    from hansard.extract.store import log_attempt_completed
+
+    # Pre-mark 2099-01-14 as completed; extract_range should skip it.
+    log_attempt_completed(conn, date(2099, 1, 14), speech_count=99, detail_fetched=99)
+    client = HansardClient(cache_dir=fixtures_cache, offline=True, sleep_s=0)
+    extracted = extract_range(client=client, conn=conn,
+                              since=date(2099, 1, 14), until=date(2099, 1, 14))
+    assert extracted == {}, "completed day should have been skipped"
