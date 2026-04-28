@@ -251,3 +251,26 @@ def test_on_throttle_callback_fires_on_429(cache_dir):
     with pytest.raises(httpx.HTTPStatusError):
         client.get_cached("enum/q.html", params={})
     assert fired == [1], f"on_throttle should fire exactly once on 429, got {fired}"
+
+
+def test_invalidate_date_removes_enum_and_detail_files(cache_dir):
+    """invalidate_date(date) deletes enum/<date>_*.html and detail/<date>/*.html."""
+    cache_dir.mkdir()
+    (cache_dir / "enum").mkdir()
+    (cache_dir / "enum" / "2024-08-14_p01.html").write_text("a")
+    (cache_dir / "enum" / "2024-08-14_p02.html").write_text("b")
+    (cache_dir / "enum" / "2024-08-15_p01.html").write_text("c")  # different date — must be kept
+    (cache_dir / "detail" / "2024-08-14").mkdir(parents=True)
+    (cache_dir / "detail" / "2024-08-14" / "001.html").write_text("x")
+    (cache_dir / "detail" / "2024-08-15").mkdir()
+    (cache_dir / "detail" / "2024-08-15" / "001.html").write_text("y")
+
+    from datetime import date as date_t
+    client = HansardClient(cache_dir=cache_dir, offline=True, sleep_s=0)
+    client.invalidate_date(date_t(2024, 8, 14))
+
+    assert not (cache_dir / "enum" / "2024-08-14_p01.html").exists()
+    assert not (cache_dir / "enum" / "2024-08-14_p02.html").exists()
+    assert (cache_dir / "enum" / "2024-08-15_p01.html").exists()
+    assert not (cache_dir / "detail" / "2024-08-14").exists()
+    assert (cache_dir / "detail" / "2024-08-15" / "001.html").exists()

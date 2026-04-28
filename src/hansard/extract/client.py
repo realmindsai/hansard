@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import threading
 import time
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -169,6 +171,20 @@ class HansardClient:
         if self.sleep_s > 0:
             time.sleep(self.sleep_s)
         return body
+
+    def invalidate_date(self, sitting_date: date) -> None:
+        """Remove all cached enum + detail files for a sitting date.
+
+        After this, the next get_cached() for that date will hit the network.
+        """
+        iso = sitting_date.isoformat()
+        enum_dir = self.cache_dir / "enum"
+        if enum_dir.is_dir():
+            for f in enum_dir.glob(f"{iso}_*.html"):
+                f.unlink()
+        detail_day = self.cache_dir / "detail" / iso
+        if detail_day.is_dir():
+            shutil.rmtree(detail_day)
 
     def close(self) -> None:
         """Close the underlying httpx.Client connection pool, if instantiated."""
