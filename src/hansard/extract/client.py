@@ -1,8 +1,15 @@
 """HTTP client with on-disk cache, rate limiter, and retries."""
 from __future__ import annotations
 
+import logging
+import os
 import threading
 import time
+from pathlib import Path
+
+import httpx
+
+logger = logging.getLogger(__name__)
 
 
 class TokenBucket:
@@ -33,3 +40,86 @@ class TokenBucket:
                     return
                 wait = (n - self._tokens) / self.rate
             time.sleep(wait)
+
+
+class HansardClient:
+    """HTTP client over the Vic Parliament Hansard search API.
+
+    All responses cached to disk under ``cache_dir`` keyed by caller-supplied
+    relative paths (``"enum/2024-08-14_p01.html"`` etc.). Cache hits never
+    touch the network or consume rate-limit tokens. Cache writes are atomic
+    (tmp + rename) so a crash mid-write never leaves a half-file.
+
+    Pass ``offline=True`` to forbid all network calls — used by tests that
+    assert cache-only behaviour, and by callers that want to fail loudly
+    rather than fetch.
+    """
+
+    BASE_URL = "https://hansard.parliament.vic.gov.au/search"
+    DEFAULT_USER_AGENT = "hansard-extract/1.0 (dewoller@gmail.com)"
+
+    def __init__(
+        self,
+        cache_dir: Path,
+        sleep_s: float = 1.0,
+        timeout_s: float = 30.0,
+        transport: httpx.BaseTransport | None = None,
+        offline: bool = False,
+        user_agent: str = DEFAULT_USER_AGENT,
+        rate: TokenBucket | None = None,
+    ):
+        self.cache_dir = Path(cache_dir).resolve()
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.sleep_s = sleep_s
+        self.timeout_s = timeout_s
+        self.user_agent = user_agent
+        self.rate = rate or TokenBucket(rate_per_sec=5.0)
+        self.offline = offline
+        self._explicit_transport = transport
+        self._client: httpx.Client | None = None
+        self._cleanup_stale_tmp()
+
+    def _cleanup_stale_tmp(self) -> None:
+        """Remove any *.tmp files left over from a crashed prior run."""
+        for tmp in self.cache_dir.rglob("*.tmp"):
+            try:
+                tmp.unlink()
+                logger.warning("removed stale cache tmpfile: %s", tmp)
+            except OSError:
+                pass
+
+    def _ensure_client(self) -> httpx.Client:
+        if self._client is None:
+            kwargs: dict = {"headers": {"User-Agent": self.user_agent}, "timeout": self.timeout_s}
+            if self._explicit_transport is not None:
+                kwargs["transport"] = self._explicit_transport
+            self._client = httpx.Client(**kwargs)
+        return self._client
+
+    def _resolve_cache_target(self, cache_key: str) -> Path:
+        """Join cache_key onto cache_dir and verify the result stays inside."""
+        target = (self.cache_dir / cache_key).resolve()
+        try:
+            target.relative_to(self.cache_dir)
+        except ValueError:
+            raise ValueError(f"cache_key {cache_key!r} resolves outside cache_dir")
+        return target
+
+    def get_cached(self, cache_key: str, params: dict) -> str:
+        target = self._resolve_cache_target(cache_key)
+        if target.exists():
+            return target.read_text("utf-8", errors="replace")
+        if self.offline:
+            raise RuntimeError(f"cache miss for {cache_key} and offline=True")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self.rate.consume()
+        client = self._ensure_client()
+        r = client.get(self.BASE_URL, params=params)
+        r.raise_for_status()
+        body = r.text
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        tmp.write_text(body, encoding="utf-8")
+        os.replace(tmp, target)
+        if self.sleep_s > 0:
+            time.sleep(self.sleep_s)
+        return body

@@ -1,7 +1,10 @@
 """HansardClient tests: rate limiter, cache, fetch, retries."""
 import time
 
-from hansard.extract.client import TokenBucket
+import pytest
+from pathlib import Path
+
+from hansard.extract.client import HansardClient, TokenBucket
 
 
 def test_token_bucket_initial_capacity_full():
@@ -39,3 +42,63 @@ def test_token_bucket_thread_safe():
     # 10 tokens at 10 rps with cap 2 = first 2 free, then 8 more at 0.1s each ≈ 0.8s nominal.
     # Wide window for scheduler jitter on loaded CI.
     assert 0.5 < elapsed < 2.0, f"10 concurrent consumes took {elapsed:.3f}s, expected 0.5–2.0"
+
+
+@pytest.fixture
+def cache_dir(tmp_path):
+    return tmp_path / "cache"
+
+
+def test_cache_hit_returns_disk_contents_without_network(cache_dir):
+    """offline=True asserts no network call ever happens; cache hit must return disk."""
+    cache_dir.mkdir()
+    target = cache_dir / "enum" / "2024-08-14_p01.html"
+    target.parent.mkdir(parents=True)
+    target.write_text("<html>cached</html>", encoding="utf-8")
+
+    client = HansardClient(cache_dir=cache_dir, offline=True, sleep_s=0)
+    out = client.get_cached("enum/2024-08-14_p01.html", params={"x": "y"})
+    assert out == "<html>cached</html>"
+
+
+def test_offline_mode_raises_on_cache_miss(cache_dir):
+    """offline=True with no cached file must raise — never reaches the network."""
+    cache_dir.mkdir()
+    client = HansardClient(cache_dir=cache_dir, offline=True, sleep_s=0)
+    with pytest.raises(RuntimeError, match="cache miss"):
+        client.get_cached("detail/missing.html", params={})
+
+
+def test_cache_key_path_traversal_blocked(cache_dir):
+    """A cache_key that escapes cache_dir must raise — not write outside the cache."""
+    cache_dir.mkdir()
+    client = HansardClient(cache_dir=cache_dir, offline=True, sleep_s=0)
+    with pytest.raises(ValueError, match="outside cache_dir"):
+        client.get_cached("../../etc/foo.html", params={})
+
+
+def test_cache_miss_writes_atomically(cache_dir):
+    """A cache miss writes via tmp+rename; verify no .tmp file remains on success."""
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>fetched</html>")
+
+    transport = httpx.MockTransport(handler)
+    client = HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0)
+    out = client.get_cached("detail/2024-08-14/001.html", params={"q": "x"})
+    assert out == "<html>fetched</html>"
+    cached = cache_dir / "detail" / "2024-08-14" / "001.html"
+    assert cached.read_text("utf-8") == "<html>fetched</html>"
+    assert not list(cache_dir.rglob("*.tmp"))
+
+
+def test_constructor_cleans_stale_tmp_files(cache_dir):
+    """A leftover .tmp from a crashed prior run must be removed on construction."""
+    cache_dir.mkdir()
+    (cache_dir / "detail" / "2024-08-14").mkdir(parents=True)
+    stale = cache_dir / "detail" / "2024-08-14" / "001.html.tmp"
+    stale.write_text("partial garbage")
+
+    HansardClient(cache_dir=cache_dir, offline=True, sleep_s=0)
+    assert not stale.exists()
