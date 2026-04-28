@@ -139,9 +139,11 @@ def extract_range(
 ) -> dict[date_t, int]:
     """Extract all pending sitting days in [since, until]. Returns {date: speech_count}.
 
-    Skips days already marked completed in extraction_log. Per-day failures
-    are logged but do NOT abort the run — failed days remain in pending state
-    and will be retried on the next call. Caller owns the transaction.
+    Skips days already marked completed in extraction_log. Each day is committed
+    atomically: success → all the day's speech upserts + log_attempt_completed
+    commit together; failure → rollback partial state, then commit a fresh
+    log_attempt_failed so the failure is durable for resume on the next run.
+    The loop continues past per-day failures so one bad day doesn't block 2,500.
     """
     pending = pending_dates(conn, since=since, until=until)
     out: dict[date_t, int] = {}
@@ -152,8 +154,17 @@ def extract_range(
                 batch_size=batch_size, detail_workers=detail_workers,
                 min_parse_rate=min_parse_rate,
             )
+            conn.commit()
         except Exception as e:
+            conn.rollback()
+            # Re-record the failure in a fresh transaction so it's durable for resume.
+            try:
+                from .store import log_attempt_failed
+                log_attempt_failed(conn, d, str(e)[:8000])
+                conn.commit()
+            except Exception as inner:
+                conn.rollback()
+                logger.error("%s: failed to record failure: %s", d.isoformat(), inner)
             logger.error("%s: extraction failed: %s", d.isoformat(), e)
-            # Continue with the next day; the failed day stays in pending for next run.
             continue
     return out
