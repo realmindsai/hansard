@@ -65,6 +65,19 @@ Local dev needs `bats-core`, `jq`, `aria2c`, `flock`, `python3`. On macOS the la
 pytest                          # python ingest pipeline tests
 ```
 
+### Running extract tests off-box
+
+Tests under `tests/extract/test_store.py` (and forthcoming integration tests) hit Postgres on totoro at `:5433`. That port is intentionally bound to `localhost` only — direct `host=totoro port=5433 ...` from dewlap4 will fail with "no route to host". Use an SSH tunnel:
+
+```bash
+ssh -f -N -L 15433:localhost:5433 totoro                                              # open tunnel
+HANSARD_PG_DSN="host=localhost port=15433 dbname=hansard user=hansard_svc password=hansard_dev" \
+  uv run pytest tests/extract/test_store.py -v
+pkill -f "ssh -f -N -L 15433"                                                          # tear down
+```
+
+Tests skip silently if `HANSARD_PG_DSN` is unset, so the default `pytest` run on a laptop without the tunnel is harmless.
+
 ## Commit convention
 
 Imperative, concrete subject lines under ~70 chars. Spec/plan-style commits use `Co-Authored-By: Claude Opus 4.7`.
