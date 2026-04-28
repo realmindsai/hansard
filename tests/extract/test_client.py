@@ -102,3 +102,32 @@ def test_constructor_cleans_stale_tmp_files(cache_dir):
 
     HansardClient(cache_dir=cache_dir, offline=True, sleep_s=0)
     assert not stale.exists()
+
+
+def test_close_releases_underlying_httpx_client(cache_dir):
+    """close() must shut down the connection pool; safe to call when no client was built."""
+    import httpx
+    cache_dir.mkdir()
+
+    # Case 1: client never instantiated (offline) — close() is a no-op, no error.
+    c1 = HansardClient(cache_dir=cache_dir, offline=True, sleep_s=0)
+    c1.close()  # must not raise
+
+    # Case 2: client built via a fetch — close() shuts it down and clears the slot.
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, text="x"))
+    c2 = HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0)
+    c2.get_cached("a.html", params={})
+    assert c2._client is not None
+    c2.close()
+    assert c2._client is None  # cleared so a re-use rebuilds
+
+
+def test_context_manager_closes_on_exit(cache_dir):
+    """`with HansardClient(...)` calls close() on exit even if a fetch was made."""
+    import httpx
+    cache_dir.mkdir()
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, text="x"))
+    with HansardClient(cache_dir=cache_dir, transport=transport, sleep_s=0) as c:
+        c.get_cached("b.html", params={})
+        assert c._client is not None
+    assert c._client is None

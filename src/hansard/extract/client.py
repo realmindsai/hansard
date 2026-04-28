@@ -123,3 +123,15 @@ class HansardClient:
         if self.sleep_s > 0:
             time.sleep(self.sleep_s)
         return body
+
+    def close(self) -> None:
+        """Close the underlying httpx.Client connection pool, if instantiated."""
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+
+    def __enter__(self) -> "HansardClient":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
