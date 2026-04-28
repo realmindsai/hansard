@@ -1,6 +1,12 @@
 -- web/db/migrations/001_api_extraction_schema.sql
 -- Idempotent additive schema for API-extraction pipeline.
 -- Phase 1a step 1 of docs/superpowers/specs/2026-04-28-api-extraction-pipeline-design.md
+--
+-- OPERATIONAL NOTE: speeches and speakers on totoro production are owned by
+-- the postgres superuser, NOT the hansard_svc service role. Run migrations as:
+--     sudo -n -u postgres psql -p 5433 -d hansard -f <this-file>
+-- Day-to-day app DML continues to use hansard_svc. Discovered during the
+-- first migration run; future migrations targeting these tables need the same.
 BEGIN;
 
 -- speeches: enrich with API-derived fields
