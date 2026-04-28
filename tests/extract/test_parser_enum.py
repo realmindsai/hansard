@@ -56,3 +56,19 @@ def test_speaker_optional_for_procedural_rows():
     # that empty speaker_name is permitted and doesn't crash the parser.
     for r in refs:
         assert isinstance(r.speaker_name, str)
+
+
+from hansard.extract.parser import parse_total_result_count
+
+
+def test_total_result_count_busy_day():
+    html = (FIX / "enum_2024-08-14_p01_bs10.html").read_text("utf-8")
+    n = parse_total_result_count(html)
+    # 14 August 2024 returned 309 results in our probes — accept a window in case
+    # the upstream index is updated between probe time and test time.
+    assert 250 <= n <= 400, f"expected ~309 results, got {n}"
+
+
+def test_total_result_count_no_results():
+    html = (FIX / "enum_no_results.html").read_text("utf-8")
+    assert parse_total_result_count(html) == 0

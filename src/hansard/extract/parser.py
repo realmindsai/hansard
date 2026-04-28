@@ -11,6 +11,7 @@ from .models import SpeechRef, SpeechDetail
 
 _ISYSQUERY_RE = re.compile(r"/isysquery/([a-f0-9-]+)/(\d+)/doc/")
 _PARTY_RE = re.compile(r"\(([A-Z]{2,5})\)\s*$")
+_RESULT_COUNT_RE = re.compile(r"\b(\d[\d,]*)\s+results?\b", re.IGNORECASE)
 _SPEAKER_PREFIX_RE = re.compile(
     r"^\s*([A-Z][A-Za-z]+\s+[A-Z][A-Z]+)"      # First Last (formal name in mixed-case + ALL-CAPS surname)
     r"\s+\(([^)]+)\)"                            # (Electorate or other parenthetical)
@@ -124,6 +125,14 @@ def parse_enum_page(html: str, sitting_date: date, starting_sequence_id: int = 1
         seq += 1
 
     return refs
+
+
+def parse_total_result_count(html: str) -> int:
+    """Return the integer 'X results' count from an enum page, or 0 if no results."""
+    if "No results" in html:
+        return 0
+    m = _RESULT_COUNT_RE.search(html)
+    return int(m.group(1).replace(",", "")) if m else 0
 
 
 def parse_detail_page(html: str) -> SpeechDetail:
