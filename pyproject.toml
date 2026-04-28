@@ -38,6 +38,9 @@ pythonpath = [
 ]
 testpaths = ["tests"]
 addopts = "--cov=hansard --cov-report=html --cov-report=term-missing"
+markers = [
+    "e2e: hits the live Hansard API; opt in with HANSARD_E2E=1 or `pytest -m e2e`",
+]
 
 [dependency-groups]
 dev = [
