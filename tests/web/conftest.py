@@ -38,7 +38,14 @@ def pg_conn():
 
 
 @pytest.fixture(scope="session")
-def client():
+def client(pg_conn):
+    """TestClient depends on pg_conn so client-using tests skip if Pg is unreachable.
+
+    FastAPI routes open their own Pg connection via web/app/db.py inside request
+    handlers. Without this dependency, a client-using test would still hit the
+    DB indirectly and fail with OperationalError. The dependency ensures the
+    skip propagates correctly.
+    """
     from web.app.main import app
     return TestClient(app)
 
