@@ -129,7 +129,9 @@ This is the minimum change for parity. (Could go further and drop the module con
 cd /Users/dewoller/code/personal/hansard
 uv run pytest tests/web/ -v
 ```
-Expected: ~16 pass, ~20 skip (with reasons), 0 fail, 0 error.
+Expected: ~23 pass, ~13 skip, 0 fail, 0 error.
+
+Skip math: 7 tests need `pg_conn` (`TestHybridSearch::*` × 4 plus three `test_app.py` tests that read from speeches), plus 6 tests need `encoder_available` only (`test_embed_query_returns_1024_floats`, `test_search_post`, `test_search_post_has_gazette_results`, `test_ask_post_returns_stream`, and the two route-touching tests that actually fire embeddings). The 4 `TestHybridSearch::*` tests need both, but show up only once in the skip count. Total distinct skipped: ~13.
 
 ### Run from dev box, SSH tunnel up
 
@@ -156,8 +158,8 @@ Expected: 36 passed, 0 skipped (unchanged from current behaviour).
 
 | File | Change |
 |------|--------|
-| `tests/web/conftest.py` | Honour `HANSARD_PG_DSN`, skip-on-unreachable for `pg_conn`, add `encoder_available` fixture |
-| `tests/web/test_app.py` | Add `encoder_available` to fixtures of `test_search_post*`, `test_rag_panel_*`, `test_ask_post_returns_stream` (any test calling routes that embed) |
+| `tests/web/conftest.py` | Honour `HANSARD_PG_DSN`, skip-on-unreachable for `pg_conn`, add `encoder_available` fixture, add a header comment documenting the env-gate + reachability-probe pattern so future encoder-using tests remember to take the fixture |
+| `tests/web/test_app.py` | Add `encoder_available` only to tests that **actually call `embed_query`**: `test_search_post`, `test_search_post_has_gazette_results`, `test_ask_post_returns_stream`. Do NOT add it to `test_rag_panel_renders`, `test_rag_panel_with_speaker` (GET-only template renders, no embed call), `test_search_post_requires_q` (422 before embedding), or `test_search_overlay`/`test_search_get_route`/`test_ask_get_route` (GETs that render templates). |
 | `tests/web/test_search.py` | Add `encoder_available` to `TestEmbedQuery::test_embed_query_returns_1024_floats` and all four `TestHybridSearch::*` tests |
 | `web/app/search.py` | Replace hardcoded `EMBED_URL` and `EMBED_MODEL` with `settings.embed_url`/`settings.embed_model` |
 
@@ -176,4 +178,4 @@ Total: 4 files, ~30 lines of change.
 
 - Standing up a local dev encoder (e.g., a small `bge-small` Docker container). Worth doing later if local development becomes painful, but not needed to fix the immediate problem.
 - Refactoring `tests/web/conftest.py` into smaller modules. Current file is 18 lines.
-- Removing `EMBED_URL`/`EMBED_MODEL` module constants in `search.py` entirely. Out of scope to change call sites.
+- Removing `EMBED_URL`/`EMBED_MODEL` module constants in `search.py` entirely (i.e., changing all call sites to read `settings.embed_url` directly). The spec's change just makes those constants resolve from settings; deleting them and updating call sites is a follow-up cleanup.
