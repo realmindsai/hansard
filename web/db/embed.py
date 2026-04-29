@@ -65,7 +65,14 @@ def embed_batch(texts: list[str], client: httpx.Client) -> list[list[float]]:
     show_default=True,
     help="Number of speeches to process (default: all).",
 )
-def embed(limit: int | None) -> None:
+@click.option(
+    "--where",
+    default=None,
+    type=str,
+    help="Optional SQL WHERE clause body, e.g. \"source_method = 'api'\". "
+         "Internal CLI — no SQL injection guard.",
+)
+def embed(limit: int | None, where: str | None) -> None:
     """Chunk speeches and store BGE embeddings in the chunks table."""
 
     start = time.monotonic()
@@ -79,11 +86,13 @@ def embed(limit: int | None) -> None:
         # ------------------------------------------------------------------
         # Load speeches
         # ------------------------------------------------------------------
+        where_clause = f"WHERE {where}" if where else ""
         limit_clause = f"LIMIT {limit}" if limit is not None else ""
         pg_cur.execute(
             f"""
             SELECT id, text, speaker, date, section_header, filename
             FROM speeches
+            {where_clause}
             ORDER BY id
             {limit_clause}
             """
@@ -128,9 +137,25 @@ def embed(limit: int | None) -> None:
             return
 
         # ------------------------------------------------------------------
-        # Embed in batches of EMBED_BATCH; DELETE + INSERT are atomic per batch.
-        # Commit every COMMIT_EVERY batches so a BGE failure loses at most
-        # COMMIT_EVERY * EMBED_BATCH chunks of work rather than all of them.
+        # Delete ALL chunks for the speech_ids we're about to re-embed,
+        # ONCE up-front. Earlier versions of this script did the DELETE inside
+        # the per-batch loop, which clobbered earlier batches' inserts whenever
+        # a speech's chunks spanned multiple batches — long debates lost up to
+        # 90% of their chunks. Doing it once here is correct.
+        # ------------------------------------------------------------------
+        all_speech_ids = sorted({c["speech_id"] for c in all_chunks})
+        click.echo(f"Deleting existing chunks for {len(all_speech_ids):,} speech_ids …")
+        # Delete in slabs to keep the IN list bounded.
+        for slab_start in range(0, len(all_speech_ids), 1000):
+            slab = all_speech_ids[slab_start: slab_start + 1000]
+            pg_cur.execute("DELETE FROM chunks WHERE speech_id = ANY(%s)", (slab,))
+        pg_conn.commit()
+
+        # ------------------------------------------------------------------
+        # Embed in batches of EMBED_BATCH; commit every COMMIT_EVERY batches
+        # so a BGE failure loses at most COMMIT_EVERY * EMBED_BATCH chunks
+        # of work rather than all of them. No DELETE inside the loop — see
+        # the bug history above.
         # ------------------------------------------------------------------
         inserted = 0
         batch_num = 0
@@ -143,14 +168,6 @@ def embed(limit: int | None) -> None:
 
                 # Raises on failure — no partial commit yet, so nothing is lost.
                 embeddings = embed_batch(texts, client)
-
-                # DELETE the rows for this batch's speech_ids, then INSERT —
-                # both happen inside the same open transaction.
-                speech_ids_in_batch = list({c["speech_id"] for c in batch})
-                pg_cur.execute(
-                    "DELETE FROM chunks WHERE speech_id = ANY(%s)",
-                    (speech_ids_in_batch,),
-                )
 
                 rows = [
                     (
