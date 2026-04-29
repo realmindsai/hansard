@@ -102,7 +102,11 @@ Option 1 is the right move. Citations in `web/app/routers/rag.py:_citation` buil
 
 ---
 
-## "Search terms:" prefix in 12k speech bodies
+## ~~"Search terms:" prefix in 12k speech bodies~~ — RESOLVED 2026-04-30
+
+**Status:** ✅ Fixed in commit `c5c9176`. Parser now strips the leading `Search terms:` label after extraction; SQL backfill on totoro updated all 12,104 affected rows; verification shows 0 speeches still start with the banner.
+
+**Open follow-up:** existing `chunks` rows (the embeddings) still carry the prefix in `chunk_text` because we deferred re-embedding. Next opportunistic re-embed pass (e.g. when refreshing for proof→final flips, or when widening the corpus to include earlier years) will pick these up.
 
 **Captured:** 2026-04-30
 **Source:** Doctor Dee noticed the LLM sometimes echoing "Search terms:" in answers
