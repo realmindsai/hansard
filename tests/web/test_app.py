@@ -59,7 +59,7 @@ def test_search_overlay(client):
     assert "vh-search-bar" in resp.text
 
 
-def test_search_post(client):
+def test_search_post(client, encoder_available):
     resp = client.post("/search", data={"q": "housing", "speaker": ""})
     assert resp.status_code == 200
     # results or no-results message
@@ -83,7 +83,7 @@ def test_rag_panel_with_speaker(client):
     assert resp.status_code == 200
 
 
-def test_ask_post_returns_stream(client):
+def test_ask_post_returns_stream(client, encoder_available):
     # Just test it starts — don't wait for full LLM response
     resp = client.post("/ask", data={"q": "housing policy", "speaker": ""})
     # Either streams or rate-limited — both are valid responses
@@ -137,7 +137,7 @@ def test_search_get_route(client):
     assert "vh-search-bar" in resp.text
 
 
-def test_search_post_has_gazette_results(client):
+def test_search_post_has_gazette_results(client, encoder_available):
     resp = client.post("/search", data={"q": "housing", "speaker": ""})
     assert resp.status_code == 200
     assert "vh-result" in resp.text or "No results" in resp.text
