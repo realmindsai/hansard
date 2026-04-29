@@ -6,8 +6,10 @@ Uses pgvector cosine similarity and PostgreSQL full-text search, merged via RRF.
 
 import httpx
 
-EMBED_URL = "http://localhost:8080/v1/embeddings"
-EMBED_MODEL = "bge-large-en-v1.5"
+from .config import settings
+
+EMBED_URL = settings.embed_url
+EMBED_MODEL = settings.embed_model
 
 # RRF constant — standard value from the original paper
 _RRF_K = 60
