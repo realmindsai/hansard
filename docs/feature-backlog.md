@@ -46,3 +46,31 @@ Single shared JS module `web/app/static/copy-as-markdown.js`. Each "copy" button
 - One-pass click → text on clipboard. No multi-step modal.
 
 ---
+
+## Test isolation: don't TRUNCATE shared tables on production Pg
+
+**Captured:** 2026-04-30
+**Source:** while debugging "Today + Members hang" — Doctor Dee
+
+### Why
+
+`tests/extract/test_store.py::test_rebuild_speakers_aggregates_from_speeches` calls `rebuild_speakers(conn)` which issues `TRUNCATE speakers; INSERT ... ` inside a transaction, expecting the conftest rollback to undo it. That works in normal cases. But when the test session terminates mid-flight (SSH tunnel drop, ssh-agent wedge, broken pipe, ctrl-C from a slow run), the transaction stays open in `idle in transaction` state holding an `AccessExclusiveLock` on `speakers`. Every subsequent reader on `/` and `/speakers` queues behind it indefinitely.
+
+This bit us live: 52 minutes of stuck transactions blocked every home + members request on the production site until I killed the backends manually.
+
+### Options to discuss when brainstormed
+
+1. **Idle-in-transaction timeout on the Pg side.** Set `idle_in_transaction_session_timeout = '5min'` for the `hansard_svc` role so any abandoned txn auto-aborts. Server-wide config, no test changes needed. Trade-off: legitimate long-running app txns also subject to it (probably fine — none in current code).
+2. **Test-side: use a savepoint pattern.** Wrap each test in `BEGIN; SAVEPOINT t; ... ROLLBACK TO SAVEPOINT t;` so destructive ops can't leak past the test. More invasive — requires conftest changes and possibly per-test wiring.
+3. **Test-side: target a dedicated test schema.** `CREATE SCHEMA hansard_test` with mirrored tables; tests run against that. No production locks possible. Heavier setup; worth it if test churn becomes a recurring problem.
+4. **Make `rebuild_speakers` use DELETE instead of TRUNCATE.** DELETE acquires only a `RowExclusiveLock` (compatible with concurrent reads). Slower but production-safe. Test stays correct.
+
+Lean toward **1** as the cheap immediate fix (one `ALTER ROLE`) plus **4** as a more durable code change. **2** and **3** are over-engineering for the current scale.
+
+### Acceptance criteria (rough)
+
+- An aborted test (kill -9 mid-run, ssh tunnel drop) does NOT leave the production web app blocked on `speakers` for more than the timeout window (a few minutes max, ideally seconds).
+- `rebuild_speakers` continues to work correctly during normal extraction runs.
+- A regression test (e.g. simulate kill mid-test in CI) covers the case.
+
+---
