@@ -74,3 +74,61 @@ Lean toward **1** as the cheap immediate fix (one `ALTER ROLE`) plus **4** as a 
 - A regression test (e.g. simulate kill mid-test in CI) covers the case.
 
 ---
+
+## Bigger click target on /ask answers
+
+**Captured:** 2026-04-30
+**Source:** Doctor Dee, while exploring the live UI
+
+### Why
+
+Source-card hit area on the `/ask` page is too small — the user has to aim at the link text inside each citation card to reach the underlying speech. Cards already render with party tag, blockquote, metadata row, and the "Full speech →" link, but only the `<a>` text is clickable. Whole-card click would feel right.
+
+### Sketch
+
+Make the entire source card a click target leading to the speech. Either:
+1. Wrap the whole card in an `<a>` and style it to not look like a default link (no underline on hover except on the explicit "Full speech →" line, retain the card's editorial layout). Cleanest semantically.
+2. Use `cursor: pointer` + a JS click handler on the card div. Worse — bad keyboard / screen reader experience, no native middle-click-to-new-tab.
+
+Option 1 is the right move. Citations in `web/app/routers/rag.py:_citation` build the HTML — that's the function to update. Keep "Full speech →" and "Original PDF ↗" as inner links so they remain accessible separately.
+
+### Acceptance criteria (rough)
+
+- Whole-card click navigates to the speech detail page.
+- Middle-click / cmd-click opens in new tab (because it's a real `<a>`, not a JS handler).
+- Inner "Original PDF ↗" link still navigates to the PDF, not the speech.
+- Cursor is `pointer` only on the card, not on inner non-clickable elements.
+- Hover state visually indicates the card is interactive (subtle background tint or border accent — not full-card underline).
+
+---
+
+## "Search terms:" prefix in 12k speech bodies
+
+**Captured:** 2026-04-30
+**Source:** Doctor Dee noticed the LLM sometimes echoing "Search terms:" in answers
+
+### Why
+
+Vic Parliament's Hansard search detail pages prepend a "Search terms:" banner (a label plus JS that highlights the matched query phrase) to every speech. Our `parse_detail_page` strips the `<script>`/`<style>`/`<meta>` inside the speech-content div, but the bare "Search terms:" text node sits *outside* any tag, so it survives the strip and lands at the start of `speeches.text`.
+
+12,104 of 94,248 api speeches (12.8%) start with `Search terms: ` in the DB right now. When chunked + embedded, the noise rides along; the `/ask` LLM occasionally echoes it.
+
+### Fix sketch (small)
+
+1. **Parser:** at the end of `parse_detail_page` in `src/hansard/extract/parser.py`, regex-strip a leading `^Search terms:\s*` from `body_text`. ~2 lines.
+2. **SQL backfill (one-shot on totoro):**
+   ```sql
+   UPDATE speeches
+      SET text = regexp_replace(text, '^Search terms:\s*', '')
+    WHERE source_method = 'api' AND text LIKE 'Search terms%';
+   ```
+3. **Re-embed affected speeches** so chunks lose the prefix too. Use `embed.py --where "source_method='api' AND id IN (<affected ids>)"` (the `--where` flag added in chunk 7 supports this). ~30 min wall-clock at 5 req/s.
+
+### Acceptance criteria
+
+- 0 speeches start with "Search terms:" in the DB.
+- 0 chunks contain "Search terms:" at chunk position 0.
+- A unit test against the davis fixture asserts the prefix is stripped.
+- `/ask` answers stop including "Search terms" in their text.
+
+---
