@@ -162,6 +162,12 @@ def parse_detail_page(html: str) -> SpeechDetail:
             body_text = node.text(separator=" ")
     body_text = re.sub(r"\s+", " ", body_text).strip()
 
+    # Strip the upstream "Search terms:" banner if it survived <script> stripping.
+    # The label is a bare text node sibling of the highlight script (not inside
+    # any tag), so decompose() leaves it behind. About 13% of api detail pages
+    # have it landing at the start of body_text otherwise.
+    body_text = re.sub(r"^Search terms:\s*", "", body_text)
+
     m = _SPEAKER_PREFIX_RE.match(body_text)
     if m:
         speaker_formal = m.group(1).strip()
