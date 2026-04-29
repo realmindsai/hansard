@@ -59,12 +59,17 @@ def upsert_speech(conn, ref: SpeechRef, detail: SpeechDetail, *, raw_html_path: 
     external_url = (
         f"https://hansard.parliament.vic.gov.au/isysquery/{ref.api_uuid}/{ref.api_doc_index}/doc/"
     )
+    # filename is used as a URL segment in /debate/{filename}/{section} — must NOT
+    # contain slashes. Store a stable, slash-free identifier built from the sitting
+    # date and per-speech sequence id. The original cache path is preserved in
+    # raw_html_path for audit/reproducibility.
+    filename = f"{ref.sitting_date.isoformat()}_{ref.sequence_id}"
     params = {
         "speaker": ref.speaker_name,
         "text": detail.body_text,
         "date": ref.sitting_date.isoformat(),
         "section_header": ref.debate_title,
-        "filename": raw_html_path,
+        "filename": filename,
         "sequence_id": ref.sequence_id,
         "api_uuid": ref.api_uuid,
         "api_doc_index": ref.api_doc_index,

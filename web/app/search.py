@@ -92,12 +92,20 @@ def hybrid_search(
             FULL OUTER JOIN fts f ON v.id = f.id
         )
         SELECT
-            speech_id,
-            chunk_text,
-            metadata,
-            metadata->>'speaker' AS speaker,
-            rrf_score
+            rrf.speech_id,
+            rrf.chunk_text,
+            rrf.metadata,
+            rrf.metadata->>'speaker' AS speaker,
+            rrf.rrf_score,
+            s.speaker_party,
+            s.debate_title,
+            s.house,
+            s.filename AS speech_filename,
+            s.section_header AS speech_section_header,
+            s.external_url,
+            s.pdf_url
         FROM rrf
+        LEFT JOIN speeches s ON s.id = rrf.speech_id
         ORDER BY rrf_score DESC
         LIMIT %(limit)s
     """

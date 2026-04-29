@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
+from urllib.parse import quote
+from html import escape
 from ..search import hybrid_search
 from ..db import get_conn
 from ..config import settings
@@ -51,27 +53,95 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
         f"Excerpts:\n{context_text}\n\nAnswer:"
     )
 
-    def _citation(c: dict) -> str:
-        meta = c["metadata"]
-        fname = meta.get("filename", "")
-        section = meta.get("section_header", "")
-        speaker = c.get("speaker") or "Unknown"
-        date = meta.get("date", "")
-        return f"<a href='/debate/{fname}/{section}'>{speaker} — {date}</a>\n"
+    def _citation(idx: int, c: dict) -> str:
+        meta = c["metadata"] or {}
+        # Prefer the canonical speeches.* values from the JOIN; fall back to chunk metadata.
+        fname = c.get("speech_filename") or meta.get("filename", "")
+        section = c.get("speech_section_header") or meta.get("section_header", "")
+        speaker = c.get("speaker") or meta.get("speaker") or "Unknown"
+        date = meta.get("date", "") or ""
+        party = (c.get("speaker_party") or "").strip()
+        debate_title = c.get("debate_title") or section or ""
+        house = c.get("house") or ""
+        pdf_url = c.get("pdf_url") or ""
 
-    citations_html = "".join(_citation(c) for c in chunks[:5])
+        chunk_text = (c.get("chunk_text") or "").strip()
+        if len(chunk_text) > 240:
+            quote_text = chunk_text[:240].rsplit(" ", 1)[0] + "…"
+        else:
+            quote_text = chunk_text
+
+        debate_url = f"/debate/{quote(fname, safe='')}/{quote(section, safe='')}"
+
+        # Party tag — only render the coloured pill for parties we have a class for.
+        party_known = {"ALP", "LIB", "NAT", "GRN", "IND"}
+        if party.upper() in party_known:
+            party_html = (
+                f"<span class='vh-party vh-party--{escape(party.upper())}'>"
+                f"{escape(party.upper())}</span>"
+            )
+        elif party:
+            party_html = f"<span class='vh-party vh-party--IND'>{escape(party)}</span>"
+        else:
+            party_html = ""
+
+        meta_bits = []
+        if speaker:
+            meta_bits.append(f"<strong>{escape(speaker)}</strong>")
+        if party_html:
+            meta_bits.append(party_html)
+        if house:
+            meta_bits.append(escape(house))
+        if date:
+            meta_bits.append(escape(date))
+        if debate_title:
+            meta_bits.append(f"<em>{escape(debate_title)}</em>")
+        meta_row = " · ".join(meta_bits)
+
+        actions = [
+            f"<a class='vh-link' href='{debate_url}'>Full speech →</a>"
+        ]
+        if pdf_url:
+            actions.append(
+                f"<a class='vh-link' href='{escape(pdf_url)}' target='_blank' rel='noopener'>"
+                f"Original PDF ↗</a>"
+            )
+        actions_row = " · ".join(actions)
+
+        return (
+            "<div class='vh-source'>"
+            f"<div class='vh-source__num'>[{idx}]</div>"
+            "<div>"
+            f"<blockquote class='vh-source__quote'>“{escape(quote_text)}”</blockquote>"
+            f"<div class='vh-source__meta'>{meta_row}</div>"
+            f"<div class='vh-source__meta' style='margin-top:6px'>{actions_row}</div>"
+            "</div>"
+            "</div>"
+        )
+
+    shown = chunks[:6]
+    citations_html = (
+        "<div class='vh-eyebrow' style='margin-bottom:10px'>"
+        f"Sources · {len(shown)} of {len(chunks)} shown"
+        "</div>"
+        + "".join(_citation(i + 1, c) for i, c in enumerate(shown))
+    )
 
     def stream():
         try:
             model = llm.get_model(settings.llm_model)
             response = model.prompt(prompt)
+            # Open the answer wrapper, stream tokens, then signal a clean section
+            # break before sending the citations block. The JS routes on the
+            # SECTION_BREAK marker rather than trying to parse raw </div> text
+            # (which previously leaked into the answer body — see Bug 1).
             yield "data: <div class='rag-answer'>\n\n"
             for token in response:
                 yield f"data: {json.dumps(token)}\n\n"
-            yield "data: </div>\n\n"
-            yield f"data: <div class='citations'>{citations_html}</div>\n\n"
+            yield "data: __SECTION_BREAK__\n\n"
+            yield f"data: {json.dumps(citations_html)}\n\n"
         except Exception as e:
-            yield f"data: <p>Error: {e}</p>\n\n"
+            yield f"data: <p>Error: {escape(str(e))}</p>\n\n"
         finally:
             yield "data: [DONE]\n\n"
 

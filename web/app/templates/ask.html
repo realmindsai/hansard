@@ -14,7 +14,7 @@
              style="flex:1;padding:14px 18px;border:1px solid var(--vh-ink);border-radius:4px;font-family:var(--vh-serif);font-size:19px;color:var(--vh-ink);background:var(--vh-card);outline:none">
       <button type="submit" class="vh-btn vh-btn--council">Ask</button>
     </div>
-    <p class="vh-meta" style="margin-top:10px">Searches 212,000+ speeches &middot; grounded in the verbatim record only</p>
+    <p class="vh-meta" style="margin-top:10px">Searches the Victorian Hansard record from 2018 &middot; grounded in the verbatim record only</p>
   </form>
 
   {% else %}
@@ -65,15 +65,33 @@
               if (line.indexOf('data: ') !== 0) return;
               var payload = line.slice(6);
               if (payload === '[DONE]') return;
-              if (payload.indexOf('<div') === 0) {
-                sourcesEl.innerHTML += payload;
-              } else {
+              // Server uses a sentinel to switch from streaming the answer
+              // body to emitting the (single) sources HTML payload. Anything
+              // raw HTML the server wants the client to insert (the opening
+              // <div class='rag-answer'> wrapper) is sent as-is; everything
+              // else is JSON-encoded.
+              if (payload === '__SECTION_BREAK__') {
+                window.__inSources = true;
+                return;
+              }
+              if (window.__inSources) {
                 try {
-                  var text = JSON.parse(payload);
-                  textEl.insertBefore(document.createTextNode(text), cursorEl);
+                  sourcesEl.innerHTML = JSON.parse(payload);
                 } catch(e) {
-                  textEl.insertBefore(document.createTextNode(payload), cursorEl);
+                  sourcesEl.innerHTML = payload;
                 }
+                return;
+              }
+              if (payload.indexOf('<div') === 0) {
+                // Opening wrapper for the answer block — ignore; the template
+                // already contains the answer container.
+                return;
+              }
+              try {
+                var text = JSON.parse(payload);
+                textEl.insertBefore(document.createTextNode(text), cursorEl);
+              } catch(e) {
+                textEl.insertBefore(document.createTextNode(payload), cursorEl);
               }
             });
             read();

@@ -19,7 +19,7 @@
         <div style="display:flex;gap:16px;align-items:center">
           <span>Est. 1856</span>
           <span style="color:var(--vh-rule)">|</span>
-          <span>{{ speech_count|default("212,000+")|string }} speeches indexed</span>
+          <span>{{ speech_count|default("94,000+")|string }} speeches indexed</span>
         </div>
         <div style="display:flex;gap:18px;align-items:center">
           {% if sitting_now %}<span><span class="vh-live-dot"></span>House sitting <b>now</b></span>{% endif %}
@@ -54,7 +54,7 @@
       </div>
       <a href="/search" class="vh-nav__search-pill">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <span>Search {{ speech_count|default("212,000+") }} speeches…</span>
+        <span>Search {{ speech_count|default("94,000+") }} speeches…</span>
         <kbd>⌘K</kbd>
       </a>
     </div>
