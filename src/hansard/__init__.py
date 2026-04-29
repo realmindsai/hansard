@@ -1,17 +1,10 @@
-"""
-Hansard parliamentary document processing package.
+"""Hansard parliamentary document processing package.
+
+Active modules:
+- src/hansard/extract/ — API extraction pipeline (client, parser, store, orchestrator, models)
+- src/hansard/cli/     — `hansard` CLI entry point
+
+The web frontend lives separately at web/app/ (FastAPI + Postgres).
 """
 
 __version__ = "0.0.1"
-
-from .parsers.base_parser import HansardParser
-from .pattern_matching.speaker_matcher import HansardPatternMatcher
-from .core.database import DatabaseManager
-from .core.config import Config
-
-__all__ = [
-    'HansardParser',
-    'HansardPatternMatcher', 
-    'DatabaseManager',
-    'Config'
-]
