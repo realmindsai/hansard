@@ -37,7 +37,23 @@ def hybrid_search(conn, query, *, speaker=None, chamber=None, era=None,
 Inside `hybrid_search`, each non-empty list adds a WHERE clause. An empty list means the filter is omitted entirely — no filter = all results pass through.
 
 - `chamber`: `page_header` is stored in `chunks.metadata` JSONB. Access via `metadata->>'page_header'`. When non-empty, add: `AND (metadata->>'page_header' ILIKE '%assembly%' OR metadata->>'page_header' ILIKE '%council%')` with the OR scoped to only the values present in the list. An empty `chamber` list adds nothing.
-- `era`: map each value through the existing `ERAS` dict to a `(start, end)` date pair. Multiple era values produce an **OR** across ranges (a speech can only be in one era): `AND (date BETWEEN %s AND %s OR date BETWEEN %s AND %s ...)` — one pair per checked era. An empty `era` list adds nothing.
+- `era`: map each value through the existing `ERAS` dict to a `(start, end)` date pair. Multiple era values produce an **OR** across ranges (a speech can only be in one era). Close the 60-day gap in `ERAS` by extending `"andrews"` end to `"2022-11-25"`. The `"allan"` era has `end=None` (open-ended); handle it with `date >= %s` instead of `BETWEEN`. Build the clause dynamically:
+
+  ```python
+  era_clauses, era_params = [], []
+  for era_key in era:
+      start, end = ERAS[era_key]
+      if end is None:
+          era_clauses.append("date >= %s")
+          era_params.append(start)
+      else:
+          era_clauses.append("date BETWEEN %s AND %s")
+          era_params.extend([start, end])
+  if era_clauses:
+      where += f" AND ({' OR '.join(era_clauses)})"
+  ```
+
+  An empty `era` list adds nothing.
 - `party`: `AND sp.party = ANY(%s)` via the existing speakers JOIN. An empty `party` list adds nothing.
 
 `do_search` in `routers/search.py` passes all three through:
@@ -194,7 +210,7 @@ Two filter rows above the members table:
 
 Filter state appended as query params to `hx-get="/speakers"`. `/speakers` route reads `era` and `party` params and filters the SQL accordingly.
 
-The home page date filter pills (`/?since=week` etc.) do a full-page reload of `/`, which re-renders both the hero and the members table. To preserve `since` state when a user subsequently filters members via HTMX, the member filter form includes a hidden input `<input type="hidden" name="since" value="{{ since }}">` so the current `since` value travels with every HTMX member filter request to `/speakers`. The `/speakers` route accepts but ignores `since` (the sparkline and member list are not date-scoped); this preserves the active pill state on re-render.
+The home page date filter pills (`/?since=week` etc.) are plain anchor tags — clicking one does a full-page reload of `/`, which re-renders both the hero and the members table. The active pill is rendered server-side (the `since` query param is in the URL). When the user subsequently filters members via HTMX, the swap target is `#speaker-grid` — the pills are outside this target and are never touched. The active pill class therefore persists naturally with no extra mechanism needed. No hidden input is required.
 
 ### 2.5 Search — Right aside
 
@@ -290,10 +306,10 @@ GROUP BY page_header ORDER BY COUNT(*) DESC LIMIT 1
 
 Pass as `chamber` to template context. Render `vh-chip` beside the party pill.
 
-**Debate count:** New query in `speaker_profile`:
+**Debate count:** New query in `speaker_profile`. `section_header` alone is not a unique debate identifier (e.g. "Questions Without Notice" repeats across hundreds of sitting days). Use `(filename, section_header)` as the compound key — `filename` is unique per sitting day:
 
 ```sql
-SELECT COUNT(DISTINCT section_header) AS debate_count
+SELECT COUNT(DISTINCT (filename, section_header)) AS debate_count
 FROM speeches WHERE lower(speaker) = %s
 ```
 
@@ -387,7 +403,7 @@ Return JSON with exactly two keys:
 - "representative_quote": the single most quotable verbatim sentence from the speech
 
 Speech text:
-<text>
+<text>{speech_text}</text>
 ```
 
 - Parses JSON response, writes `summary` and `representative_quote` back to the row.
