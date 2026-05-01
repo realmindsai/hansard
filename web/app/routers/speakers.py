@@ -67,7 +67,7 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
         sparklines.setdefault(row["spk"], []).append((row["yr"], row["n"]))
 
     for s in speakers:
-        s["sparkline"] = sparklines.get(s["name"], [])
+        s["sparkline"] = sparklines.get(s["name"].lower(), [])
 
     return speakers
 

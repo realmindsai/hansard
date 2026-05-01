@@ -115,7 +115,7 @@
         hx-swap="innerHTML"
         hx-include="#member-controls">
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        {% for label, value in [('Andrews era', 'andrews'), ('Allan era', 'allan'), ('Pre-2014', 'bracks')] %}
+        {% for label, value in [('Andrews era', 'andrews'), ('Allan era', 'allan'), ('Bracks era', 'bracks')] %}
         <label style="font-family:var(--vh-sans);font-size:12px;display:flex;gap:4px;align-items:center">
           <input type="checkbox" name="era" value="{{ value }}"
                  hx-get="/speakers" hx-trigger="change"
