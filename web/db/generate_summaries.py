@@ -78,19 +78,21 @@ def run(batch_size: int = 100, rate_limit: float = 10.0,
         total = fetch_total_remaining(conn)
         print(f"Speeches remaining: {total}")
 
+        if dry_run:
+            batch = fetch_batch(conn, batch_size=min(batch_size, 10))
+            for speech in batch:
+                print(f"[dry-run] Would process speech {speech['id']} "
+                      f"({speech['date']}, {speech['speaker']})")
+            print(f"[dry-run] Would process {total} speeches total")
+            return
+
         processed = 0
         while True:
             batch = fetch_batch(conn, batch_size)
             if not batch:
                 break
-
             for speech in batch:
                 prompt = PROMPT_TEMPLATE.format(speech_text=speech["text"][:4000])
-                if dry_run:
-                    print(f"[dry-run] Would process speech {speech['id']} "
-                          f"({speech['date']}, {speech['speaker']})")
-                    continue
-
                 try:
                     message = client.messages.create(
                         model=MODEL,
