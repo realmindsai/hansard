@@ -220,6 +220,19 @@ def test_debate_no_filename_in_header(client, pg_conn):
     assert f'class="vh-meta">{row["filename"]}<' not in resp.text
 
 
+def test_hero_h1_is_speaker_name(client):
+    """Hero h1 must be speaker name, not a raw text slice ending with ellipsis."""
+    import re
+    resp = client.get("/")
+    assert resp.status_code == 200
+    # If there are featured speeches, the h1 should not end with "…"
+    if "vh-hero__lead" in resp.text:
+        h1_match = re.search(r'class="vh-display"[^>]*>(.*?)</h1>', resp.text, re.DOTALL)
+        if h1_match:
+            h1_text = h1_match.group(1).strip()
+            assert not h1_text.endswith("…"), f"Hero h1 looks like a text slice: {h1_text[:80]}"
+
+
 def test_debate_speeches_open_by_default(client, pg_conn):
     import psycopg2.extras
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
