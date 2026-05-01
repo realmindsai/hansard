@@ -64,3 +64,23 @@ class TestDebatePage:
         url = f"{BASE}/debate/{quote(row['filename'])}/{safe_section}"
         page.goto(url)
         expect(page.locator(".vh-toc")).to_be_visible()
+
+
+class TestSearchFilters:
+    def test_era_filter_included_in_keystroke_search(self, page: Page):
+        """Typing in the search box while an era checkbox is checked must include era in POST."""
+        page.goto(f"{BASE}/search")
+        requests_made = []
+        page.on("request", lambda r: requests_made.append(r)
+                if r.url.endswith("/search") and r.method == "POST" else None)
+
+        page.locator('input[name="era"][value="andrews"]').check()
+        page.locator('input[name="q"]').fill("housing")
+        page.wait_for_timeout(600)  # wait for delay:400ms + buffer
+
+        era_in_body = any(
+            "era=andrews" in (r.post_data or "")
+            for r in requests_made
+            if r.method == "POST"
+        )
+        assert era_in_body, "era filter not included in keystroke POST body"

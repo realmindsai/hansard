@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 from web.app.main import app
 
@@ -199,3 +200,39 @@ def test_debate_has_gazette_layout(client, pg_conn):
     assert resp.status_code == 200
     assert "vh-debate-layout" in resp.text
     assert "vh-toc" in resp.text
+
+
+def test_debate_no_filename_in_header(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            SELECT filename, section_header FROM speeches
+            WHERE section_header IS NOT NULL AND filename IS NOT NULL LIMIT 1
+        """)
+        row = cur.fetchone()
+    if not row:
+        pytest.skip("No debate data")
+    from urllib.parse import quote
+    resp = client.get(
+        f"/debate/{quote(row['filename'])}/{quote(row['section_header'])}"
+    )
+    assert resp.status_code == 200
+    assert f'class="vh-meta">{row["filename"]}<' not in resp.text
+
+
+def test_debate_speeches_open_by_default(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            SELECT filename, section_header FROM speeches
+            WHERE section_header IS NOT NULL AND filename IS NOT NULL
+            AND length(text) > 500 LIMIT 1
+        """)
+        row = cur.fetchone()
+    if not row:
+        pytest.skip("No long speech found")
+    from urllib.parse import quote
+    resp = client.get(
+        f"/debate/{quote(row['filename'])}/{quote(row['section_header'])}"
+    )
+    assert "open: true" in resp.text

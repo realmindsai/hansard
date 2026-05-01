@@ -10,7 +10,6 @@
 
   <div style="margin-bottom:24px">
     <h1 class="vh-h1" style="margin:0 0 4px">{{ section }}</h1>
-    <div class="vh-meta">{{ filename }}</div>
   </div>
 
   <hr class="vh-rule--double">
@@ -34,7 +33,7 @@
     <main>
       {% for speech in speeches %}
       <div class="vh-speaker-turn" id="sp-{{ loop.index }}"
-           x-data="{ open: {{ 'true' if speech.text|length <= 500 else 'false' }} }">
+           x-data="{ open: true }">
         <div class="vh-speaker-turn__header">
           <span class="vh-speaker-turn__name">{{ speech.speaker }}</span>
           {% if speech.page_no %}<span class="vh-page-ref">p.{{ speech.page_no }}</span>{% endif %}
