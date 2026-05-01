@@ -68,8 +68,10 @@ def parse_members_json(hits: list[dict]) -> list[dict]:
 
 
 def parse_members_html(html: str) -> list[dict]:
-    """Legacy HTML parser — kept for test compatibility. No-ops on real HTML since
-    the site is a JS SPA. Unit tests pass simple table HTML directly."""
+    """Parse an HTML table of members → list of {name, electorate}.
+
+    Kept for unit test coverage (spec requirement). Not called by run() —
+    the live site is a JS SPA served via JSON API (parse_members_json)."""
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "html.parser")
     records = []
