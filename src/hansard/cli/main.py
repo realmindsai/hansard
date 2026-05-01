@@ -128,6 +128,13 @@ def verify(ctx):
 @click.option("--dry-run", is_flag=True)
 def scrape_electorates_cmd(dry_run):
     """Fetch electorate data from Parliament of Victoria and update speakers table."""
+    import sys
+    from pathlib import Path
+    # web/ is not an installed package — add repo root so the import resolves
+    # whether invoked via `uv run hansard` or the installed entrypoint.
+    repo_root = str(Path(__file__).resolve().parents[3])
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
     from web.db.scrape_electorates import run
     run(dry_run=dry_run)
 
