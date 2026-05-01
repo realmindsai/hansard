@@ -37,9 +37,11 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
             yield "data: [DONE]\n\n"
         return StreamingResponse(no_results(), media_type="text/event-stream")
 
+    shown = chunks[:6]
+
     context_text = "\n\n".join(
-        f"[{c.get('speaker') or 'Unknown'}, {c['metadata'].get('date', '')}]: {c['chunk_text']}"
-        for c in chunks
+        f"[{i+1}] [{c.get('speaker') or 'Unknown'}, {c['metadata'].get('date', '')}]: {c['chunk_text']}"
+        for i, c in enumerate(shown)
     )
     prompt = (
         "You are analysing Victorian parliamentary Hansard records.\n"
@@ -118,7 +120,6 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
             "</div>"
         )
 
-    shown = chunks[:6]
     citations_html = (
         "<div class='vh-eyebrow' style='margin-bottom:10px'>"
         f"Sources · {len(shown)} of {len(chunks)} shown"
