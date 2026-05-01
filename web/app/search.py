@@ -1,17 +1,13 @@
 """
 Hybrid vector + FTS search using Reciprocal Rank Fusion (RRF).
-
-Uses pgvector cosine similarity and PostgreSQL full-text search, merged via RRF.
 """
-
 import httpx
-
 from .config import settings
+from .constants import ERAS
 
 EMBED_URL = settings.embed_url
 EMBED_MODEL = settings.embed_model
 
-# RRF constant — standard value from the original paper
 _RRF_K = 60
 
 
@@ -31,95 +27,153 @@ def embed_query(text: str) -> list[float]:
 def hybrid_search(
     conn,
     query: str,
+    *,
     speaker: str | None = None,
+    chamber: list[str] | None = None,
+    era: list[str] | None = None,
+    party: list[str] | None = None,
+    mode: str = "semantic",
     limit: int = 10,
 ) -> list[dict]:
-    """
-    Hybrid vector + FTS search with RRF merge.
-
-    Parameters
-    ----------
-    conn:
-        A psycopg2 connection to the Hansard Postgres database.
-    query:
-        Natural-language search string.
-    speaker:
-        Optional speaker name substring filter (case-insensitive ILIKE).
-    limit:
-        Maximum number of results to return.
-
-    Returns
-    -------
-    list[dict] with keys: speech_id, chunk_text, metadata, speaker, rrf_score
-    """
-    vector = embed_query(query)
-    # pgvector needs the vector as a literal string — psycopg2 can't adapt it natively
-    vector_literal = "[" + ",".join(str(v) for v in vector) + "]"
+    """Hybrid vector + FTS search with RRF merge."""
+    chamber = chamber or []
+    era = era or []
+    party = party or []
 
     candidates = limit * 4
 
-    # Build optional speaker filter clause; appended to both CTEs
-    if speaker:
-        speaker_filter = "AND metadata->>'speaker' ILIKE %(speaker_pattern)s"
-    else:
-        speaker_filter = ""
-
-    sql = f"""
-        WITH vec AS (
-            SELECT id, speech_id, chunk_text, metadata,
-                   row_number() OVER (ORDER BY embedding <=> %(vector)s::vector) AS rank
-            FROM chunks
-            WHERE embedding IS NOT NULL {speaker_filter}
-            LIMIT %(candidates)s
-        ),
-        fts AS (
-            SELECT id, speech_id, chunk_text, metadata,
-                   row_number() OVER (
-                       ORDER BY ts_rank(tsv, plainto_tsquery('english', %(query)s)) DESC
-                   ) AS rank
-            FROM chunks
-            WHERE tsv @@ plainto_tsquery('english', %(query)s) {speaker_filter}
-            LIMIT %(candidates)s
-        ),
-        rrf AS (
-            SELECT
-                coalesce(v.speech_id, f.speech_id)   AS speech_id,
-                coalesce(v.chunk_text, f.chunk_text)  AS chunk_text,
-                coalesce(v.metadata, f.metadata)      AS metadata,
-                (
-                    CASE WHEN v.rank IS NOT NULL THEN 1.0 / ({_RRF_K} + v.rank) ELSE 0 END +
-                    CASE WHEN f.rank IS NOT NULL THEN 1.0 / ({_RRF_K} + f.rank) ELSE 0 END
-                ) AS rrf_score
-            FROM vec v
-            FULL OUTER JOIN fts f ON v.id = f.id
-        )
-        SELECT
-            rrf.speech_id,
-            rrf.chunk_text,
-            rrf.metadata,
-            rrf.metadata->>'speaker' AS speaker,
-            rrf.rrf_score,
-            s.speaker_party,
-            s.debate_title,
-            s.house,
-            s.filename AS speech_filename,
-            s.section_header AS speech_section_header,
-            s.external_url,
-            s.pdf_url
-        FROM rrf
-        LEFT JOIN speeches s ON s.id = rrf.speech_id
-        ORDER BY rrf_score DESC
-        LIMIT %(limit)s
-    """
-
+    speaker_filter = (
+        "AND metadata->>'speaker' ILIKE %(speaker_pattern)s" if speaker else ""
+    )
     params: dict = {
-        "vector": vector_literal,
         "query": query,
         "candidates": candidates,
         "limit": limit,
     }
     if speaker:
         params["speaker_pattern"] = f"%{speaker}%"
+
+    # ---- speech-level filters (applied after speeches JOIN) ----
+    speech_where_parts: list[str] = []
+
+    # chamber — filter on speeches.page_header
+    if chamber:
+        ch_clauses = []
+        for ch in chamber:
+            if ch == "assembly":
+                ch_clauses.append("s.page_header ILIKE '%%assembly%%'")
+            elif ch == "council":
+                ch_clauses.append("s.page_header ILIKE '%%council%%'")
+        if ch_clauses:
+            speech_where_parts.append(f"({' OR '.join(ch_clauses)})")
+
+    # era — OR across date ranges; values from internal ERAS dict, safe to interpolate
+    if era:
+        era_clauses: list[str] = []
+        for era_key in era:
+            start, end = ERAS.get(era_key, (None, None))
+            if start is None:
+                continue
+            if end is None:
+                era_clauses.append(f"s.date >= '{start}'")
+            else:
+                era_clauses.append(f"s.date BETWEEN '{start}' AND '{end}'")
+        if era_clauses:
+            speech_where_parts.append(f"({' OR '.join(era_clauses)})")
+
+    # party — dedicated JOIN alias "spf" to avoid collision with sp2
+    party_join = ""
+    if party:
+        party_join = "LEFT JOIN speakers spf ON lower(s.speaker) = spf.name"
+        speech_where_parts.append("spf.party = ANY(%(party_filter)s)")
+        params["party_filter"] = party
+
+    speech_where = (
+        "WHERE " + " AND ".join(speech_where_parts) if speech_where_parts else ""
+    )
+
+    if mode == "exact":
+        sql = f"""
+            WITH fts AS (
+                SELECT id, speech_id, chunk_text, metadata,
+                       row_number() OVER (
+                           ORDER BY ts_rank(tsv, plainto_tsquery('english', %(query)s)) DESC
+                       ) AS rank
+                FROM chunks
+                WHERE tsv @@ plainto_tsquery('english', %(query)s) {speaker_filter}
+                LIMIT %(candidates)s
+            )
+            SELECT
+                fts.speech_id,
+                fts.chunk_text,
+                fts.metadata,
+                fts.metadata->>'speaker' AS speaker,
+                1.0 / ({_RRF_K} + fts.rank) AS rrf_score,
+                sp2.party,
+                s.page_header,
+                ts_headline(
+                    fts.chunk_text,
+                    plainto_tsquery('english', %(query)s),
+                    'MaxFragments=1,MaxWords=30,MinWords=15'
+                ) AS snippet
+            FROM fts
+            LEFT JOIN speeches s ON s.id = fts.speech_id
+            LEFT JOIN speakers sp2 ON lower(s.speaker) = sp2.name
+            {party_join}
+            {speech_where}
+            ORDER BY rrf_score DESC
+            LIMIT %(limit)s
+        """
+    else:
+        vector = embed_query(query)
+        vector_literal = "[" + ",".join(str(v) for v in vector) + "]"
+        params["vector"] = vector_literal
+        sql = f"""
+            WITH vec AS (
+                SELECT id, speech_id, chunk_text, metadata,
+                       row_number() OVER (ORDER BY embedding <=> %(vector)s::vector) AS rank
+                FROM chunks
+                WHERE embedding IS NOT NULL {speaker_filter}
+                LIMIT %(candidates)s
+            ),
+            fts AS (
+                SELECT id, speech_id, chunk_text, metadata,
+                       row_number() OVER (
+                           ORDER BY ts_rank(tsv, plainto_tsquery('english', %(query)s)) DESC
+                       ) AS rank
+                FROM chunks
+                WHERE tsv @@ plainto_tsquery('english', %(query)s) {speaker_filter}
+                LIMIT %(candidates)s
+            ),
+            rrf AS (
+                SELECT
+                    coalesce(v.speech_id, f.speech_id) AS speech_id,
+                    coalesce(v.chunk_text, f.chunk_text) AS chunk_text,
+                    coalesce(v.metadata, f.metadata) AS metadata,
+                    (
+                        CASE WHEN v.rank IS NOT NULL THEN 1.0 / ({_RRF_K} + v.rank) ELSE 0 END +
+                        CASE WHEN f.rank IS NOT NULL THEN 1.0 / ({_RRF_K} + f.rank) ELSE 0 END
+                    ) AS rrf_score
+                FROM vec v
+                FULL OUTER JOIN fts f ON v.id = f.id
+            )
+            SELECT
+                rrf.speech_id,
+                rrf.chunk_text,
+                rrf.metadata,
+                rrf.metadata->>'speaker' AS speaker,
+                rrf.rrf_score,
+                sp2.party,
+                s.page_header,
+                NULL AS snippet
+            FROM rrf
+            LEFT JOIN speeches s ON s.id = rrf.speech_id
+            LEFT JOIN speakers sp2 ON lower(s.speaker) = sp2.name
+            {party_join}
+            {speech_where}
+            ORDER BY rrf_score DESC
+            LIMIT %(limit)s
+        """
 
     with conn.cursor() as cur:
         cur.execute(sql, params)
@@ -129,17 +183,6 @@ def hybrid_search(
     return [dict(zip(columns, row)) for row in rows]
 
 
-ERAS: dict = {
-    "kennett":  ("1992-10-03", "1999-10-18"),
-    "bracks":   ("1999-10-20", "2007-07-30"),
-    "brumby":   ("2007-07-30", "2010-11-30"),
-    "baillieu": ("2010-12-02", "2013-03-06"),
-    "napthine": ("2013-03-06", "2014-11-29"),
-    "andrews":  ("2014-12-04", "2022-09-26"),
-    "allan":    ("2022-11-26", None),
-}
-
-
-def get_era_dates(era_key):
-    """Return (start_date, end_date) ISO strings for an era key, or (None, None)."""
+def get_era_dates(era_key: str) -> tuple[str, str | None] | tuple[None, None]:
+    """Kept for backwards compatibility — Task 3 will remove the caller."""
     return ERAS.get(era_key, (None, None))

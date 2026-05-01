@@ -1,5 +1,6 @@
 """Tests for era and party search filters."""
-from web.app.search import ERAS, get_era_dates
+from web.app.constants import ERAS
+from web.app.search import get_era_dates
 
 
 def test_eras_dict_has_all_governments():
@@ -15,7 +16,7 @@ def test_allan_era_has_no_end_date():
 def test_get_era_dates_known():
     start, end = get_era_dates("andrews")
     assert start == "2014-12-04"
-    assert end == "2022-09-26"
+    assert end == "2022-11-25"  # corrected from 2022-09-26 to close 60-day transition gap
 
 
 def test_get_era_dates_unknown_returns_none_pair():

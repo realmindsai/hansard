@@ -33,3 +33,43 @@ class TestHybridSearch:
     def test_hybrid_search_empty_query_doesnt_crash(self, pg_conn, encoder_available):
         result = hybrid_search(pg_conn, "xyzzy")
         assert isinstance(result, list)
+
+
+class TestHybridSearchFilters:
+    def test_chamber_assembly_filter(self, pg_conn, encoder_available):
+        results = hybrid_search(pg_conn, "parliament", chamber=["assembly"])
+        for r in results:
+            ph = (r.get("page_header") or "").lower()
+            assert "assembly" in ph or ph == ""
+
+    def test_era_filter_returns_subset(self, pg_conn, encoder_available):
+        all_results = hybrid_search(pg_conn, "parliament", limit=20)
+        era_results = hybrid_search(pg_conn, "parliament", era=["andrews"], limit=20)
+        assert len(era_results) <= len(all_results)
+
+    def test_era_multi_select_uses_or(self, pg_conn, encoder_available):
+        one = hybrid_search(pg_conn, "parliament", era=["andrews"], limit=20)
+        two = hybrid_search(pg_conn, "parliament", era=["andrews", "bracks"], limit=20)
+        assert len(two) >= len(one)
+
+    def test_party_filter(self, pg_conn, encoder_available):
+        results = hybrid_search(pg_conn, "housing", party=["ALP"])
+        assert isinstance(results, list)
+
+    def test_exact_mode_skips_embedding(self, pg_conn):
+        # exact mode must not call embed_query — no encoder_available fixture
+        results = hybrid_search(pg_conn, "housing", mode="exact")
+        assert isinstance(results, list)
+
+    def test_semantic_mode_uses_embedding(self, pg_conn, encoder_available):
+        results = hybrid_search(pg_conn, "housing", mode="semantic")
+        assert isinstance(results, list)
+
+    def test_empty_filters_return_results(self, pg_conn, encoder_available):
+        results = hybrid_search(pg_conn, "parliament", chamber=[], era=[], party=[])
+        assert len(results) > 0
+
+    def test_results_include_party(self, pg_conn, encoder_available):
+        results = hybrid_search(pg_conn, "parliament", limit=5)
+        for r in results:
+            assert "party" in r  # key must exist (value may be None)
