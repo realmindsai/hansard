@@ -27,6 +27,9 @@ def _fetch_speakers(q: str = "", limit: int = 200) -> list[dict]:
 
 def _fetch_featured(limit: int = 3, since: str = "all") -> list[dict]:
     """Top N speeches from the most-recent date in the window, ordered by text length DESC."""
+    VALID_SINCE = {"all", "week", "last_week", "year"}
+    if since not in VALID_SINCE:
+        since = "all"
     today = date.today()
     # since_clause_sub: used inside the MAX(date) subquery (no table alias)
     # since_clause_outer: used in the outer WHERE (alias "s")
