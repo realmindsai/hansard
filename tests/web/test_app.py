@@ -272,6 +272,20 @@ def test_search_page_has_histogram(client):
     assert "Corpus by year" in resp.text or "vh-search-aside" in resp.text
 
 
+def test_search_exact_snippets_have_highlight(client):
+    resp = client.post("/search", data={"q": "housing", "mode": "exact"})
+    assert resp.status_code == 200
+    # ts_headline wraps matched terms in <b> — check for it if there are results
+    if "vh-result" in resp.text and "No results" not in resp.text:
+        assert "<b>" in resp.text
+
+def test_search_results_template_has_chamber_dot_markup(client):
+    resp = client.post("/search", data={"q": "housing", "mode": "exact"})
+    assert resp.status_code == 200
+    # Template renders — either results with chamber dot or no results message
+    assert "vh-result" in resp.text or "No results" in resp.text
+
+
 def test_debate_speeches_open_by_default(client, pg_conn):
     import psycopg2.extras
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

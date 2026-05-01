@@ -435,3 +435,26 @@ body {
 .vh-members-table tr:hover td {
   background: var(--vh-card);
 }
+
+/* Chamber dot in search results */
+.vh-chamber-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin: 0 2px;
+}
+.vh-chamber-dot--council  { background: var(--vh-council); }
+.vh-chamber-dot--assembly { background: var(--vh-assembly); }
+
+/* Keyword highlighting in search snippets */
+.vh-result__snippet mark {
+  background: var(--vh-stone);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.vh-result__snippet b {
+  background: var(--vh-stone);
+  font-weight: inherit;
+}

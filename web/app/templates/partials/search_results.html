@@ -2,12 +2,16 @@
 {% for r in results %}
 <div class="vh-result">
   <div class="vh-result__meta">
+    {% set party = r.get('party') or 'IND' %}
     {% if r.speaker %}
-      {% set party = r.get('party') or 'IND' %}
-      <span class="vh-party vh-party--{{ party }}">{{ party }}</span>
-      <span class="vh-result__speaker">{{ r.speaker }}</span>
+    <span class="vh-party vh-party--{{ party }}">{{ party }}</span>
+    <span class="vh-result__speaker">{{ r.speaker }}</span>
     {% endif %}
     <span style="color:var(--vh-rule)">·</span>
+    {% set ph = (r.get('page_header') or '') %}
+    {% if ph %}
+    <span class="vh-chamber-dot {% if 'council' in ph.lower() %}vh-chamber-dot--council{% else %}vh-chamber-dot--assembly{% endif %}"></span>
+    {% endif %}
     {% set meta = r.get("metadata") or {} %}
     <span class="vh-mono" style="font-size:12px">{{ meta.get("date", "") }}</span>
     {% set fname = meta.get("filename", "") %}
@@ -17,7 +21,13 @@
     <a href="/debate/{{ fname|urlencode }}/{{ safe_section }}" class="vh-link vh-meta" style="margin-left:auto">Full speech &#8594;</a>
     {% endif %}
   </div>
-  <p class="vh-result__snippet">{{ r.chunk_text }}</p>
+  <p class="vh-result__snippet">
+    {% if r.get('snippet') %}
+      {{ r.snippet | safe }}
+    {% else %}
+      {{ r.chunk_text | mark_terms(query) | safe }}
+    {% endif %}
+  </p>
 </div>
 {% endfor %}
 {% elif query %}
