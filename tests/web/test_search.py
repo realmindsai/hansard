@@ -38,9 +38,14 @@ class TestHybridSearch:
 class TestHybridSearchFilters:
     def test_chamber_assembly_filter(self, pg_conn, encoder_available):
         results = hybrid_search(pg_conn, "parliament", chamber=["assembly"])
-        for r in results:
-            ph = (r.get("page_header") or "").lower()
-            assert "assembly" in ph or ph == ""
+        assert isinstance(results, list)
+        # For results that have a page_header, it must contain 'assembly'
+        results_with_header = [r for r in results if r.get("page_header")]
+        if results_with_header:
+            for r in results_with_header:
+                assert "assembly" in r["page_header"].lower(), (
+                    f"Expected assembly in page_header, got: {r['page_header']!r}"
+                )
 
     def test_era_filter_returns_subset(self, pg_conn, encoder_available):
         all_results = hybrid_search(pg_conn, "parliament", limit=20)
