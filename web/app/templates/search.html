@@ -62,6 +62,44 @@
         </div>
       </section>
 
+      <aside class="vh-search-aside">
+        <div style="margin-bottom:20px">
+          <div class="vh-eyebrow" style="margin-bottom:8px">How search works</div>
+          <p class="vh-meta" style="margin:0 0 8px">
+            <strong>Semantic</strong> finds speeches by meaning using BGE-M3 embeddings —
+            good for concepts and themes.
+          </p>
+          <p class="vh-meta" style="margin:0">
+            <strong>Exact</strong> matches your words literally using full-text search —
+            good for names, bill titles, quoted phrases.
+          </p>
+        </div>
+        <div style="margin-bottom:20px">
+          <div class="vh-eyebrow" style="margin-bottom:8px">Filters</div>
+          <p class="vh-meta" style="margin:0 0 6px"><strong>Chamber</strong> — Assembly or Council.</p>
+          <p class="vh-meta" style="margin:0 0 6px"><strong>Era</strong> — Premier in office at time of speech.</p>
+          <p class="vh-meta" style="margin:0"><strong>Party</strong> — Speaker's party affiliation.</p>
+        </div>
+        {% if year_counts %}
+        <div>
+          <div class="vh-eyebrow" style="margin-bottom:8px">Corpus by year</div>
+          {% set max_n = year_counts | map(attribute='n') | max %}
+          <svg width="220" height="56" style="display:block">
+            {% for item in year_counts %}
+            {% set x = loop.index0 * 9 %}
+            {% set bar_h = (item.n / max_n * 48) | int %}
+            {% set y = 48 - bar_h %}
+            <rect x="{{ x }}" y="{{ y }}" width="8" height="{{ bar_h }}"
+                  fill="var(--vh-council)" opacity="0.6"/>
+            {% endfor %}
+          </svg>
+          <div class="vh-meta" style="margin-top:4px">
+            {{ year_counts[0].yr }}–{{ year_counts[-1].yr }}
+          </div>
+        </div>
+        {% endif %}
+      </aside>
+
     </div>
   </form>
 </div>

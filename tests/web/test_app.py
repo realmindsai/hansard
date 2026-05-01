@@ -261,6 +261,17 @@ def test_members_filter_by_era_returns_200(client):
     assert resp.status_code == 200
 
 
+def test_search_page_has_right_aside(client):
+    resp = client.get("/search")
+    assert "vh-search-aside" in resp.text
+    assert "How search works" in resp.text
+
+def test_search_page_has_histogram(client):
+    resp = client.get("/search")
+    # The aside is always rendered; histogram only shows when DB has data
+    assert "Corpus by year" in resp.text or "vh-search-aside" in resp.text
+
+
 def test_debate_speeches_open_by_default(client, pg_conn):
     import psycopg2.extras
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

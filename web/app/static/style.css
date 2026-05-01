@@ -293,7 +293,7 @@ body {
 /* ============================================================
    Search page
    ============================================================ */
-.vh-search-layout { display: grid; grid-template-columns: 260px 1fr; gap: 36px; margin-top: 28px; }
+.vh-search-layout { display: grid; grid-template-columns: 260px 1fr 240px; gap: 32px; margin-top: 24px; }
 .vh-search-bar { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: var(--vh-card); border: 1px solid var(--vh-ink); border-radius: 4px; }
 .vh-search-bar input { flex: 1; border: 0; background: transparent; font-family: var(--vh-serif); font-size: 22px; color: var(--vh-ink); outline: none; }
 .vh-filter-group { margin-top: 22px; }

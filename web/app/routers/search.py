@@ -8,13 +8,24 @@ from ..templates_config import templates
 router = APIRouter()
 
 
+def _fetch_year_counts() -> list[dict]:
+    """Returns list of {"yr": int, "n": int} ordered by year asc."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT EXTRACT(year FROM date::date)::int AS yr, COUNT(*) AS n
+                FROM speeches GROUP BY yr ORDER BY yr
+            """)
+            return [{"yr": row[0], "n": row[1]} for row in cur.fetchall()]
 
 
 @router.get("/search", response_class=HTMLResponse)
 def search_page(request: Request):
+    year_counts = _fetch_year_counts()
     return templates.TemplateResponse(
         request, "search.html",
-        context={"results": [], "query": "", "active_nav": "search", "compact_header": True}
+        context={"results": [], "query": "", "year_counts": year_counts,
+                 "active_nav": "search", "compact_header": True}
     )
 
 
