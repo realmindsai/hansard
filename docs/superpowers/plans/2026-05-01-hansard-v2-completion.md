@@ -2335,8 +2335,8 @@ def test_write_back_updates_row(pg_conn):
     # Insert a minimal disposable speech row for the test
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("""
-            INSERT INTO speeches (speaker, text, date, section_header, filename, sequence_id)
-            VALUES ('_test_speaker', '_test_text', '1900-01-01', '_test', '_test.pdf', -1)
+            INSERT INTO speeches (speaker, text, date, section_header, filename, sequence_id, source_method)
+            VALUES ('_test_speaker', '_test_text', '1900-01-01', '_test', '_test.pdf', -1, 'legacy')
             RETURNING id
         """)
         speech_id = cur.fetchone()["id"]
