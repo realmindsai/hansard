@@ -1,21 +1,60 @@
-"""Scrape electorate data from Parliament of Victoria and update speakers table."""
+"""Scrape electorate data from Parliament of Victoria and update speakers table.
+
+The Vic Parliament site is a JavaScript SPA. Member data is available via the
+JSON API endpoint used internally by the member-search page:
+  GET /api/search/members?page=1&pageSize=200&member-status=current
+"""
 import csv
 import os
 import httpx
-from bs4 import BeautifulSoup
 
-VIC_MEMBERS_URL = "https://www.parliament.vic.gov.au/members/all-members/"
+VIC_MEMBERS_API = "https://www.parliament.vic.gov.au/api/search/members"
 _CSV_PATH = os.path.join(os.path.dirname(__file__), "data", "electorates.csv")
 
 
-def fetch_members_html(url: str = VIC_MEMBERS_URL) -> str:
-    resp = httpx.get(url, timeout=30, follow_redirects=True)
+def fetch_members_json(url: str = VIC_MEMBERS_API) -> list[dict]:
+    """Fetch all current members from the Vic Parliament JSON API."""
+    params = {
+        "page": "1",
+        "pageSize": "200",
+        "member-status": "current",
+        "sortType": "2",
+    }
+    resp = httpx.get(url, params=params, timeout=30, follow_redirects=True)
     resp.raise_for_status()
-    return resp.text
+    data = resp.json()
+    return data["result"]["hits"]
+
+
+def parse_members_json(hits: list[dict]) -> list[dict]:
+    """Parse API hits → list of {name, electorate}.
+
+    Each hit has:
+      - title: "First Last" (full name)
+      - memberships: [{title: "Member for", details: ["ElectorateName"]}, ...]
+    """
+    records = []
+    for hit in hits:
+        raw_name = hit.get("title", "").strip()
+        if not raw_name:
+            continue
+        name = raw_name.lower()
+        electorate = None
+        for membership in hit.get("memberships", []):
+            if membership.get("title") == "Member for":
+                details = membership.get("details", [])
+                if details:
+                    electorate = details[0].strip()
+                    break
+        if electorate:
+            records.append({"name": name, "electorate": electorate})
+    return records
 
 
 def parse_members_html(html: str) -> list[dict]:
-    """Parse Vic Parliament members page → list of {name, electorate}."""
+    """Legacy HTML parser — kept for test compatibility. No-ops on real HTML since
+    the site is a JS SPA. Unit tests pass simple table HTML directly."""
+    from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "html.parser")
     records = []
     for row in soup.select("table tr"):
@@ -64,11 +103,11 @@ def update_db(conn, records: list[dict]) -> int:
 
 def run(dry_run: bool = False) -> None:
     from web.app.db import get_conn
-    html = fetch_members_html()
-    scraped = parse_members_html(html)
+    hits = fetch_members_json()
+    scraped = parse_members_json(hits)
     fallback = load_csv_fallback()
     records = merge_records(scraped, fallback)
-    print(f"Parsed {len(scraped)} from web, {len(fallback)} from CSV → {len(records)} total")
+    print(f"Parsed {len(scraped)} from API, {len(fallback)} from CSV → {len(records)} total")
     if dry_run:
         for r in records[:10]:
             print(f"  {r['name']!r:40s} → {r['electorate']!r}")
