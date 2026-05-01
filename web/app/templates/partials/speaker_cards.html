@@ -1,18 +1,40 @@
-<div class="vh-speaker-grid">
-{% for s in speakers %}
-<a class="vh-speaker-card" href="/speaker/{{ s.name | urlencode }}">
-  <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
-    {% if s.party %}
-    <span class="vh-party vh-party--{{ s.party }}">{{ s.party }}</span>
-    {% endif %}
-    <div class="vh-speaker-card__name">{{ s.name | title }}</div>
-  </div>
-  <div class="vh-speaker-card__count">{{ s.speech_count }} speeches</div>
-  {% if s.first_seen or s.last_seen %}
-  <div class="vh-speaker-card__dates">{{ s.first_seen or "?" }} – {{ s.last_seen or "?" }}</div>
-  {% endif %}
-</a>
-{% else %}
-<p class="vh-meta">No speakers found.</p>
-{% endfor %}
-</div>
+<table class="vh-members-table">
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Party</th>
+      <th>Active</th>
+      <th style="text-align:right">Speeches</th>
+      <th>Activity</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for s in speakers %}
+  <tr>
+    <td><a class="vh-link" href="/speaker/{{ s.name | urlencode }}">{{ s.name | title }}</a></td>
+    <td>{% if s.party %}<span class="vh-party vh-party--{{ s.party }}">{{ s.party }}</span>{% endif %}</td>
+    <td class="vh-mono" style="font-size:11px">
+      {{ (s.first_seen or '?')[:4] }}–{{ (s.last_seen or '?')[:4] }}
+    </td>
+    <td style="text-align:right;font-family:var(--vh-mono);font-size:12px">{{ s.speech_count }}</td>
+    <td>
+      {% if s.sparkline %}
+      {% set max_n = s.sparkline | map(attribute=1) | max %}
+      {% set pts = [] %}
+      {% for yr, n in s.sparkline %}
+        {% set x = loop.index0 * 5 %}
+        {% set y = 16 - (n / max_n * 14) | int %}
+        {% set _ = pts.append(x ~ ',' ~ y) %}
+      {% endfor %}
+      <svg width="{{ s.sparkline | length * 5 }}" height="16" style="vertical-align:middle">
+        <polyline points="{{ pts | join(' ') }}"
+                  fill="none" stroke="var(--vh-council)" stroke-width="1.5"/>
+      </svg>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="vh-meta">No members found.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>

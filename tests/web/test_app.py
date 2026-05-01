@@ -181,8 +181,8 @@ def test_home_no_p_none(client):
 def test_speaker_cards_have_party_data(client):
     resp = client.get("/speakers?q=")
     assert resp.status_code == 200
-    # Party pills or "No speakers found" - either is valid
-    assert "vh-speaker-card" in resp.text or "No speakers found" in resp.text
+    # Table rows or "No members found" - either is valid
+    assert "vh-members-table" in resp.text or "No members found" in resp.text
 
 
 def test_debate_has_gazette_layout(client, pg_conn):
@@ -245,6 +245,20 @@ def test_home_since_week_returns_200(client):
 def test_home_since_week_active_pill(client):
     resp = client.get("/?since=week")
     assert "vh-chip--active" in resp.text
+
+
+def test_members_renders_as_table(client):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "vh-members-table" in resp.text
+
+def test_members_filter_by_party_returns_200(client):
+    resp = client.get("/speakers?party=ALP")
+    assert resp.status_code == 200
+
+def test_members_filter_by_era_returns_200(client):
+    resp = client.get("/speakers?era=andrews")
+    assert resp.status_code == 200
 
 
 def test_debate_speeches_open_by_default(client, pg_conn):

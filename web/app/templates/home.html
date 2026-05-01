@@ -105,14 +105,36 @@
       <span class="vh-eyebrow" style="color:var(--vh-ink)">Members of Parliament</span>
       <span style="font-family:var(--vh-sans);font-size:12px;color:var(--vh-mute)">{{ speakers|length }} indexed</span>
     </div>
-    <input type="search"
-      style="width:100%;padding:10px 14px;border:1px solid var(--vh-rule);border-radius:4px;font-family:var(--vh-serif);font-size:16px;background:var(--vh-card);outline:none;margin-bottom:16px;box-sizing:border-box"
-      placeholder="Filter members…"
-      hx-get="/speakers"
-      hx-trigger="input changed delay:200ms"
-      hx-target="#speaker-grid"
-      hx-swap="innerHTML"
-      name="q">
+    <div id="member-controls" style="display:flex;gap:16px;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap">
+      <input type="search" name="q"
+        style="padding:8px 12px;border:1px solid var(--vh-rule);border-radius:4px;font-family:var(--vh-serif);font-size:15px;background:var(--vh-card);outline:none;min-width:200px"
+        placeholder="Filter members…"
+        hx-get="/speakers"
+        hx-trigger="input changed delay:200ms"
+        hx-target="#speaker-grid"
+        hx-swap="innerHTML"
+        hx-include="#member-controls">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        {% for label, value in [('Andrews era', 'andrews'), ('Allan era', 'allan'), ('Pre-2014', 'bracks')] %}
+        <label style="font-family:var(--vh-sans);font-size:12px;display:flex;gap:4px;align-items:center">
+          <input type="checkbox" name="era" value="{{ value }}"
+                 hx-get="/speakers" hx-trigger="change"
+                 hx-target="#speaker-grid" hx-swap="innerHTML"
+                 hx-include="#member-controls">
+          {{ label }}
+        </label>
+        {% endfor %}
+        {% for label, value in [('ALP', 'ALP'), ('Liberal', 'LIB'), ('Greens', 'GRN'), ('IND', 'IND')] %}
+        <label style="font-family:var(--vh-sans);font-size:12px;display:flex;gap:4px;align-items:center">
+          <input type="checkbox" name="party" value="{{ value }}"
+                 hx-get="/speakers" hx-trigger="change"
+                 hx-target="#speaker-grid" hx-swap="innerHTML"
+                 hx-include="#member-controls">
+          {{ label }}
+        </label>
+        {% endfor %}
+      </div>
+    </div>
     <div id="speaker-grid">
       {% include "partials/speaker_cards.html" %}
     </div>

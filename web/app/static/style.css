@@ -409,3 +409,29 @@ body {
   font-size: 10px;
   color: var(--vh-mute);
 }
+
+/* Members table */
+.vh-members-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--vh-sans);
+  font-size: 13px;
+}
+.vh-members-table th {
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vh-mute);
+  border-bottom: 2px solid var(--vh-ink);
+  padding: 6px 8px;
+  text-align: left;
+}
+.vh-members-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vh-rule-soft);
+  vertical-align: middle;
+}
+.vh-members-table tr:hover td {
+  background: var(--vh-card);
+}

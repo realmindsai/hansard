@@ -1,28 +1,75 @@
 from datetime import date, timedelta
+from typing import List
 from fastapi import APIRouter, Request, Query
 from fastapi.responses import HTMLResponse
 from ..db import get_conn
 from ..templates_config import templates
+from ..constants import ERAS
 import psycopg2.extras
 
 router = APIRouter()
 
 
-def _fetch_speakers(q: str = "", limit: int = 200) -> list[dict]:
+def _fetch_speakers(q: str = "", era: list[str] | None = None,
+                    party: list[str] | None = None, limit: int = 200) -> list[dict]:
+    era = era or []
+    party = party or []
+    where_parts = []
+    params: list = []
+
+    if q:
+        where_parts.append("name ILIKE %s")
+        params.append(f"%{q}%")
+
+    # Era filter: speakers whose activity overlaps the era date range
+    if era:
+        era_clauses = []
+        for era_key in era:
+            start, end = ERAS.get(era_key, (None, None))
+            if start is None:
+                continue
+            if end is None:
+                era_clauses.append(f"last_seen >= '{start}'")
+            else:
+                era_clauses.append(f"first_seen <= '{end}' AND last_seen >= '{start}'")
+        if era_clauses:
+            where_parts.append(f"({' OR '.join(era_clauses)})")
+
+    if party:
+        where_parts.append("party = ANY(%s)")
+        params.append(party)
+
+    where = "WHERE " + " AND ".join(where_parts) if where_parts else ""
+    params.append(limit)
+
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            if q:
-                cur.execute("""
-                    SELECT name, first_seen, last_seen, speech_count, party
-                    FROM speakers WHERE name ILIKE %s
-                    ORDER BY speech_count DESC LIMIT %s
-                """, [f"%{q}%", limit])
-            else:
-                cur.execute("""
-                    SELECT name, first_seen, last_seen, speech_count, party
-                    FROM speakers ORDER BY speech_count DESC LIMIT %s
-                """, [limit])
-            return [dict(r) for r in cur.fetchall()]
+            cur.execute(f"""
+                SELECT name, first_seen, last_seen, speech_count, party
+                FROM speakers {where}
+                ORDER BY speech_count DESC LIMIT %s
+            """, params)
+            speakers = [dict(r) for r in cur.fetchall()]
+
+            # Sparklines — always all-time, independent of era/party filter
+            cur.execute("""
+                SELECT lower(speaker) AS spk,
+                       EXTRACT(year FROM date)::int AS yr,
+                       COUNT(*) AS n
+                FROM speeches
+                GROUP BY lower(speaker), yr
+                ORDER BY lower(speaker), yr
+            """)
+            sparkline_rows = cur.fetchall()
+
+    sparklines: dict[str, list[tuple[int, int]]] = {}
+    for row in sparkline_rows:
+        sparklines.setdefault(row["spk"], []).append((row["yr"], row["n"]))
+
+    for s in speakers:
+        s["sparkline"] = sparklines.get(s["name"], [])
+
+    return speakers
 
 
 def _fetch_featured(limit: int = 3, since: str = "all") -> list[dict]:
@@ -85,14 +132,16 @@ def home(request: Request, since: str = Query(default="all")):
 
 
 @router.get("/speakers", response_class=HTMLResponse)
-def speakers_partial(request: Request, q: str = Query(default="")):
-    speakers = _fetch_speakers(q)
+def speakers_partial(
+    request: Request,
+    q: str = Query(default=""),
+    era: List[str] = Query(default=[]),
+    party: List[str] = Query(default=[]),
+):
+    speakers = _fetch_speakers(q, era=era, party=party)
     return templates.TemplateResponse(
-        request, "partials/speaker_cards.html", context={
-            "speakers": speakers,
-            "compact_header": True,
-            "active_nav": "members",
-        }
+        request, "partials/speaker_cards.html",
+        context={"speakers": speakers, "compact_header": True, "active_nav": "members"}
     )
 
 
