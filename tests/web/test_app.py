@@ -384,19 +384,19 @@ def test_debate_speeches_open_by_default(client, pg_conn):
     assert "open: true" in resp.text
 
 
-def test_bills_route_returns_200(client):
+def test_bills_route_returns_200():
     resp = client.get("/bills")
     assert resp.status_code == 200
     assert "Coming soon" in resp.text
 
 
-def test_sittings_route_returns_200(client):
+def test_sittings_route_returns_200():
     resp = client.get("/sittings")
     assert resp.status_code == 200
     assert "Coming soon" in resp.text
 
 
-def test_reading_room_route_returns_200(client):
+def test_reading_room_route_returns_200():
     resp = client.get("/reading-room")
     assert resp.status_code == 200
     assert "Coming soon" in resp.text
