@@ -84,7 +84,8 @@
         <div>
           <div class="vh-eyebrow" style="margin-bottom:8px">Corpus by year</div>
           {% set max_n = year_counts | map(attribute='n') | max %}
-          <svg width="220" height="56" style="display:block">
+          {% set svg_w = year_counts | length * 9 %}
+          <svg width="220" height="56" viewBox="0 0 {{ svg_w }} 56" preserveAspectRatio="none" style="display:block">
             {% for item in year_counts %}
             {% set x = loop.index0 * 9 %}
             {% set bar_h = (item.n / max_n * 48) | int %}
