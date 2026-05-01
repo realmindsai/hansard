@@ -282,8 +282,10 @@ def test_search_exact_snippets_have_highlight(client):
 def test_search_results_template_has_chamber_dot_markup(client):
     resp = client.post("/search", data={"q": "housing", "mode": "exact"})
     assert resp.status_code == 200
-    # Template renders — either results with chamber dot or no results message
     assert "vh-result" in resp.text or "No results" in resp.text
+    # When results are present, the chamber dot markup should be rendered
+    if "vh-result" in resp.text and "No results" not in resp.text:
+        assert "vh-chamber-dot" in resp.text
 
 
 def test_debate_speeches_open_by_default(client, pg_conn):

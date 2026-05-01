@@ -305,7 +305,6 @@ body {
 .vh-result__meta { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
 .vh-result__speaker { font-family: var(--vh-serif); font-weight: 600; font-size: 16px; }
 .vh-result__snippet { font-family: var(--vh-serif); font-size: 15px; line-height: 1.55; color: var(--vh-ink-2); margin: 0; }
-.vh-result__snippet mark { background: color-mix(in oklch, var(--vh-council) 15%, transparent); color: var(--vh-ink); }
 
 /* ============================================================
    Ask / RAG page
