@@ -55,7 +55,7 @@
            x-data="{ open: true }">
         <div class="vh-speaker-turn__header">
           {% if speech.party %}
-          <span class="vh-party vh-party--{{ speech.party }}">{{ speech.party }}</span>
+          <span class="vh-party vh-party--{{ speech.party | upper | replace(' ', '') | replace('/', '') }}">{{ speech.party }}</span>
           {% endif %}
           <span class="vh-speaker-turn__name">{{ speech.speaker }}</span>
           {% if speech.page_no %}<span class="vh-page-ref">p.{{ speech.page_no }}</span>{% endif %}
