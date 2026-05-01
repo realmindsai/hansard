@@ -185,6 +185,10 @@ body {
 .vh-chip--assembly { color: var(--vh-assembly); }
 .vh-chip--filled-council { color: var(--vh-white); background: var(--vh-council); border-color: var(--vh-council); }
 .vh-chip--filled-assembly { color: var(--vh-white); background: var(--vh-assembly); border-color: var(--vh-assembly); }
+.vh-chip--active {
+  background: var(--vh-ink);
+  color: var(--vh-white);
+}
 
 /* -------- Links -------- */
 .vh-link {

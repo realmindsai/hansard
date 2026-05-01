@@ -19,6 +19,13 @@
       <div style="font-family:var(--vh-serif);font-style:italic;color:var(--vh-mute);font-size:14px;margin-top:4px">
         Most recent sitting — {{ featured[0].date if featured else '—' }}
       </div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        {% for label, value in [('This week', 'week'), ('Last week', 'last_week'), (current_year|string, 'year'), ('All', 'all')] %}
+        <a href="{{ '/?since=' + value if value != 'all' else '/' }}"
+           class="vh-chip {% if since == value %}vh-chip--active{% endif %}"
+           style="text-decoration:none">{{ label }}</a>
+        {% endfor %}
+      </div>
     </div>
   </div>
   <hr class="vh-rule--double">

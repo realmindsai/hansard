@@ -233,6 +233,20 @@ def test_hero_h1_is_speaker_name(client):
             assert not h1_text.endswith("…"), f"Hero h1 looks like a text slice: {h1_text[:80]}"
 
 
+def test_home_has_date_filter_pills(client):
+    resp = client.get("/")
+    assert "since=week" in resp.text
+    assert "since=last_week" in resp.text
+
+def test_home_since_week_returns_200(client):
+    resp = client.get("/?since=week")
+    assert resp.status_code == 200
+
+def test_home_since_week_active_pill(client):
+    resp = client.get("/?since=week")
+    assert "vh-chip--active" in resp.text
+
+
 def test_debate_speeches_open_by_default(client, pg_conn):
     import psycopg2.extras
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
