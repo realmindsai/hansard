@@ -6,6 +6,9 @@
     {% if r.speaker %}
     <span class="vh-party vh-party--{{ party }}">{{ party }}</span>
     <span class="vh-result__speaker">{{ r.speaker }}</span>
+    {% if r.get('electorate') %}
+    <span class="vh-meta">· {{ r.electorate }}</span>
+    {% endif %}
     {% endif %}
     <span style="color:var(--vh-rule)">·</span>
     {% set ph = (r.get('page_header') or '') %}

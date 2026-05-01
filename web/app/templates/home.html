@@ -54,6 +54,9 @@
       <div class="vh-story__meta">
         {% if lead.party %}<span class="vh-party vh-party--{{ lead.party }}">{{ lead.party }}</span>{% endif %}
         <b style="color:var(--vh-ink);font-weight:600;margin-left:6px">{{ lead.speaker }}</b>
+        {% if lead.electorate %}
+        <span style="color:var(--vh-mute)">· {{ lead.electorate }}</span>
+        {% endif %}
         <span style="color:var(--vh-rule)">·</span>
         {% if lead.page_no %}<span class="vh-mono">p.{{ lead.page_no }}</span>{% endif %}
         {% if lead.filename and lead.section_header %}

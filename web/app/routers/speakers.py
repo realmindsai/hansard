@@ -100,7 +100,7 @@ def _fetch_featured(limit: int = 3, since: str = "all") -> list[dict]:
             cur.execute(f"""
                 SELECT s.id, s.speaker, s.text, s.date, s.section_header,
                        s.page_header, s.filename, s.page_no, s.label,
-                       sp.party
+                       sp.party, sp.electorate
                 FROM speeches s
                 LEFT JOIN speakers sp ON lower(s.speaker) = sp.name
                 WHERE s.date = (

@@ -110,6 +110,7 @@ def hybrid_search(
                 fts.metadata->>'speaker' AS speaker,
                 1.0 / ({_RRF_K} + fts.rank) AS rrf_score,
                 sp2.party,
+                sp2.electorate,
                 s.page_header,
                 ts_headline(
                     fts.chunk_text,
@@ -164,6 +165,7 @@ def hybrid_search(
                 rrf.metadata->>'speaker' AS speaker,
                 rrf.rrf_score,
                 sp2.party,
+                sp2.electorate,
                 s.page_header,
                 NULL AS snippet
             FROM rrf

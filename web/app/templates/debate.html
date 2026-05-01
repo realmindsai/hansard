@@ -58,6 +58,9 @@
           <span class="vh-party vh-party--{{ speech.party | upper | replace(' ', '') | replace('/', '') }}">{{ speech.party }}</span>
           {% endif %}
           <span class="vh-speaker-turn__name">{{ speech.speaker }}</span>
+          {% if speech.electorate %}
+          <span class="vh-meta" style="font-size:11px">· {{ speech.electorate }}</span>
+          {% endif %}
           {% if speech.page_no %}<span class="vh-page-ref">p.{{ speech.page_no }}</span>{% endif %}
         </div>
         {% if speech.text|length > 1000 %}

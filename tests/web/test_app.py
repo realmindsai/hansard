@@ -406,3 +406,19 @@ def test_nav_has_sittings_link(client):
     resp = client.get("/")
     assert "Sittings" in resp.text
     assert "/sittings" in resp.text
+
+
+def test_speaker_identifier_includes_electorate_when_populated(client, pg_conn):
+    """Electorate appears in speaker profile when the column is populated."""
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            SELECT name, electorate FROM speakers
+            WHERE electorate IS NOT NULL AND electorate != '' LIMIT 1
+        """)
+        row = cur.fetchone()
+    if not row:
+        pytest.skip("No electorate data — run scrape-electorates first")
+    from urllib.parse import quote
+    resp = client.get(f"/speaker/{quote(row['name'])}")
+    assert row["electorate"] in resp.text

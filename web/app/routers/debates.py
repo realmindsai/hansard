@@ -16,7 +16,7 @@ def debate_view(request: Request, filename: str, section: str):
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
                 SELECT s.speaker, s.text, s.date, s.page_no, s.sequence_id,
-                       s.page_header, sp.party
+                       s.page_header, sp.party, sp.electorate
                 FROM speeches s
                 LEFT JOIN speakers sp ON lower(s.speaker) = sp.name
                 WHERE s.filename = %s AND s.section_header = %s
