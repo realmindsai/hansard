@@ -1280,11 +1280,13 @@ def search_page(request: Request):
 @router.post("/search", response_class=HTMLResponse)
 def do_search(...):
     ...
-    year_counts = _fetch_year_counts()
+    # Note: year_counts is NOT passed here. The histogram lives in search.html's
+    # right aside — a static element that is never inside #search-results and
+    # is never touched by HTMX POST swaps. Calling _fetch_year_counts() on
+    # every POST would burn a DB round-trip for data the partial cannot render.
     return templates.TemplateResponse(
         request, "partials/search_results.html",
         context={"results": results, "query": q, "mode": mode,
-                 "year_counts": year_counts,
                  "active_nav": "search", "compact_header": True}
     )
 ```
@@ -1806,7 +1808,21 @@ try {
 }
 ```
 
-In `rag.py`, update the `stream()` function to add source IDs to each citation div. Find the `_citation` function and change the outer div to include `id`:
+In `rag.py`, two changes:
+
+**1. Update the LLM prompt to instruct numbered citations.** Find the `prompt = (...)` string in `ask()` and replace the citation instruction line:
+
+```python
+# Before:
+"For each claim, cite the speaker and date in brackets.\n"
+
+# After:
+"Reference sources by number using [1], [2] etc. — the numbers correspond "
+"to the excerpts listed above in order. For each claim, cite the source "
+"number inline, e.g. 'Housing costs rose sharply [1].'\n"
+```
+
+**2. Add `id` to each citation div** so the anchor links in the answer text resolve. Find the `_citation` function and change the outer div:
 
 ```python
 return (
