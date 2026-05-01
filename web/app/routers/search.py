@@ -1,7 +1,7 @@
-from typing import List, Optional
+from typing import List
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import HTMLResponse
-from ..search import hybrid_search, get_era_dates
+from ..search import hybrid_search
 from ..db import get_conn
 from ..templates_config import templates
 
@@ -25,13 +25,21 @@ def do_search(
     speaker: str = Form(default=""),
     era: List[str] = Form(default=[]),
     party: List[str] = Form(default=[]),
+    chamber: List[str] = Form(default=[]),
     mode: str = Form(default="semantic"),
 ):
-    # era_dates available for future hybrid_search integration
-    era_dates = [get_era_dates(e) for e in era if get_era_dates(e) != (None, None)]
     with get_conn() as conn:
-        results = hybrid_search(conn, q, speaker=speaker.strip() or None, limit=20)
+        results = hybrid_search(
+            conn, q,
+            speaker=speaker.strip() or None,
+            chamber=chamber,
+            era=era,
+            party=party,
+            mode=mode,
+            limit=20,
+        )
     return templates.TemplateResponse(
         request, "partials/search_results.html",
-        context={"results": results, "query": q, "active_nav": "search", "compact_header": True}
+        context={"results": results, "query": q, "mode": mode,
+                 "active_nav": "search", "compact_header": True}
     )

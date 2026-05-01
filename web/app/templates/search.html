@@ -15,7 +15,9 @@
              placeholder="Search speeches…"
              autofocus
              style="flex:1;border:0;background:transparent;font-family:var(--vh-serif);font-size:22px;color:var(--vh-ink);outline:none"
-             hx-post="/search" hx-trigger="input changed delay:400ms" hx-target="#search-results">
+             hx-post="/search" hx-trigger="input changed delay:400ms"
+             hx-target="#search-results"
+             hx-include="closest form">
       <div style="display:flex;gap:4px;padding:3px;background:var(--vh-stone);border-radius:3px;font-family:var(--vh-sans);font-size:11px;font-weight:600">
         <button type="submit" name="mode" value="semantic" style="padding:5px 10px;background:var(--vh-ink);color:var(--vh-page);border:0;border-radius:2px;cursor:pointer">Semantic</button>
         <button type="submit" name="mode" value="exact" style="padding:5px 10px;background:transparent;color:var(--vh-ink-2);border:0;cursor:pointer">Exact</button>

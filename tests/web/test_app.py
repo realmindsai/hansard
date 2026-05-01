@@ -156,6 +156,23 @@ def test_ask_get_route(client):
     assert "Ask the record" in resp.text
 
 
+def test_search_post_with_era_filter(client):
+    resp = client.post("/search", data={"q": "housing", "mode": "exact", "era": "andrews"})
+    assert resp.status_code == 200
+
+def test_search_post_with_party_filter(client):
+    resp = client.post("/search", data={"q": "housing", "mode": "exact", "party": "ALP"})
+    assert resp.status_code == 200
+
+def test_search_post_exact_mode(client):
+    resp = client.post("/search", data={"q": "housing", "mode": "exact"})
+    assert resp.status_code == 200
+
+def test_search_get_has_hx_include(client):
+    resp = client.get("/search")
+    assert 'hx-include="closest form"' in resp.text
+
+
 def test_debate_has_gazette_layout(client, pg_conn):
     import psycopg2.extras
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
