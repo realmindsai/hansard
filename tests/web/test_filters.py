@@ -1,7 +1,4 @@
 """Tests for era and party search filters."""
-import sys
-sys.path.insert(0, "/tank/code/hansard")
-
 from web.app.search import ERAS, get_era_dates
 
 
