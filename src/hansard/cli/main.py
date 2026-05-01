@@ -124,5 +124,13 @@ def verify(ctx):
     click.echo(f"total speeches: {total_speeches or 0}")
 
 
+@cli.command("scrape-electorates")
+@click.option("--dry-run", is_flag=True)
+def scrape_electorates_cmd(dry_run):
+    """Fetch electorate data from Parliament of Victoria and update speakers table."""
+    from web.db.scrape_electorates import run
+    run(dry_run=dry_run)
+
+
 if __name__ == "__main__":
     cli()
