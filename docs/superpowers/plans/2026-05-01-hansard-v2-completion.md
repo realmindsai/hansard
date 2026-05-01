@@ -2025,6 +2025,14 @@ uv run pytest tests/web/test_scrape_electorates.py -v
 ```
 Expected: `ModuleNotFoundError: No module named 'web.db.scrape_electorates'`
 
+- [ ] **Step 4b: Install `beautifulsoup4`**
+
+```bash
+uv add beautifulsoup4
+```
+
+Expected: `pyproject.toml` updated; `uv.lock` regenerated.
+
 - [ ] **Step 5: Create `web/db/scrape_electorates.py`**
 
 ```python
@@ -2130,6 +2138,16 @@ steve bracks,Williamstown
 uv run pytest tests/web/test_scrape_electorates.py -v
 ```
 
+- [ ] **Step 7b: Smoke-test the parser against the live Vic Parliament page (on totoro)**
+
+The unit tests use hand-crafted HTML. Before shipping, verify the parser actually extracts records from the real page:
+
+```bash
+ssh totoro "cd /tank/code/hansard && hansard scrape-electorates --dry-run"
+```
+
+Expected: printed list of `>0` name → electorate pairs. If zero records appear, the page markup has changed — inspect the HTML and update `parse_members_html` before proceeding to Step 8.
+
 - [ ] **Step 8: Add CLI command to `src/hansard/cli.py`**
 
 ```python
@@ -2234,11 +2252,28 @@ git commit -m "feat: electorate in speaker identifier trio across all templates"
 - Modify: `src/hansard/cli.py`, `web/app/templates/home.html`
 - Test: `tests/web/test_generate_summaries.py`
 
-- [ ] **Step 1: Install `anthropic` SDK**
+- [ ] **Step 1: Install `anthropic` SDK and verify model slug**
 
 ```bash
 uv add anthropic
 ```
+
+Then verify the model slug resolves before writing 94k rows of batch code:
+
+```bash
+python -c "
+import anthropic, os
+c = anthropic.Anthropic()
+msg = c.messages.create(
+    model='claude-haiku-4-5-20251001',
+    max_tokens=10,
+    messages=[{'role':'user','content':'ping'}]
+)
+print('slug OK:', msg.model)
+"
+```
+
+Expected: prints `slug OK: claude-haiku-4-5-20251001` (or the resolved alias). If it raises `anthropic.NotFoundError`, use the slug printed by `c.models.list()` that matches Haiku 4.5 and update `MODEL` in `generate_summaries.py` before proceeding.
 
 - [ ] **Step 2: Write failing tests**
 
@@ -2288,33 +2323,40 @@ def test_resume_skips_populated_rows(pg_conn):
 
 
 def test_write_back_updates_row(pg_conn):
-    """write_back updates summary + representative_quote for a given speech_id."""
+    """write_back updates summary + representative_quote for a given speech_id.
+
+    Uses a synthetic INSERT rather than mutating a real speech row.
+    write_back calls conn.commit() internally, so we cannot use a savepoint
+    or rollback for cleanup — instead we INSERT a disposable row and DELETE it.
+    """
     from web.db.generate_summaries import write_back
     import psycopg2.extras
 
-    # Find a speech to use as test subject
+    # Insert a minimal disposable speech row for the test
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-        cur.execute("SELECT id FROM speeches LIMIT 1")
-        row = cur.fetchone()
-    if not row:
-        pytest.skip("No speeches in DB")
-
-    speech_id = row["id"]
-    write_back(pg_conn, speech_id, "Test summary.", "Test quote.")
-
-    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-        cur.execute("SELECT summary, representative_quote FROM speeches WHERE id = %s",
-                    [speech_id])
-        updated = cur.fetchone()
-
-    assert updated["summary"] == "Test summary."
-    assert updated["representative_quote"] == "Test quote."
-
-    # Clean up — reset to NULL so it doesn't affect other tests
-    with pg_conn.cursor() as cur:
-        cur.execute("UPDATE speeches SET summary = NULL, representative_quote = NULL WHERE id = %s",
-                    [speech_id])
+        cur.execute("""
+            INSERT INTO speeches (speaker, text, date, section_header, filename, sequence_id)
+            VALUES ('_test_speaker', '_test_text', '1900-01-01', '_test', '_test.pdf', -1)
+            RETURNING id
+        """)
+        speech_id = cur.fetchone()["id"]
     pg_conn.commit()
+
+    try:
+        write_back(pg_conn, speech_id, "Test summary.", "Test quote.")
+
+        with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("SELECT summary, representative_quote FROM speeches WHERE id = %s",
+                        [speech_id])
+            updated = cur.fetchone()
+
+        assert updated["summary"] == "Test summary."
+        assert updated["representative_quote"] == "Test quote."
+    finally:
+        # Always clean up the synthetic row, even if assertions fail
+        with pg_conn.cursor() as cur:
+            cur.execute("DELETE FROM speeches WHERE id = %s", [speech_id])
+        pg_conn.commit()
 ```
 
 - [ ] **Step 3: Run to verify fail**
