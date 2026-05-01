@@ -422,3 +422,20 @@ def test_speaker_identifier_includes_electorate_when_populated(client, pg_conn):
     from urllib.parse import quote
     resp = client.get(f"/speaker/{quote(row['name'])}")
     assert row["electorate"] in resp.text
+
+
+def test_hero_standfirst_uses_summary_if_populated(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            SELECT s.summary FROM speeches s
+            WHERE s.date = (SELECT MAX(date) FROM speeches)
+            AND s.summary IS NOT NULL AND s.speaker IS NOT NULL
+            AND LENGTH(s.text) > 200
+            ORDER BY LENGTH(s.text) DESC LIMIT 1
+        """)
+        row = cur.fetchone()
+    if not row:
+        pytest.skip("No speeches with AI summary — run generate-summaries first")
+    resp = client.get("/")
+    assert row["summary"][:50] in resp.text

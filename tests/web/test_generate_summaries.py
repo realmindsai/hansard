@@ -1,0 +1,68 @@
+"""Unit tests for the AI summary batch job."""
+import json
+import pytest
+
+
+def test_parse_valid_response():
+    from web.db.generate_summaries import parse_response
+    payload = json.dumps({
+        "summary": "The MP argued for housing reform.",
+        "representative_quote": "We need to act now on housing."
+    })
+    result = parse_response(payload)
+    assert result["summary"] == "The MP argued for housing reform."
+    assert result["representative_quote"] == "We need to act now on housing."
+
+
+def test_parse_malformed_response_returns_none():
+    from web.db.generate_summaries import parse_response
+    assert parse_response("not json at all") is None
+    assert parse_response('{"only_summary": "x"}') is None
+
+
+def test_parse_extra_keys_ignored():
+    from web.db.generate_summaries import parse_response
+    payload = json.dumps({
+        "summary": "s", "representative_quote": "q", "extra": "ignored"
+    })
+    result = parse_response(payload)
+    assert result is not None
+    assert "extra" not in result
+
+
+def test_resume_skips_populated_rows(pg_conn):
+    """fetch_batch returns rows WHERE summary IS NULL."""
+    from web.db.generate_summaries import fetch_batch
+    rows = fetch_batch(pg_conn, batch_size=5)
+    for row in rows:
+        assert row["summary"] is None
+
+
+def test_write_back_updates_row(pg_conn):
+    """write_back updates summary + representative_quote for a given speech_id."""
+    from web.db.generate_summaries import write_back
+    import psycopg2.extras
+
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            INSERT INTO speeches (speaker, text, date, section_header, filename, sequence_id, source_method)
+            VALUES ('_test_speaker', '_test_text', '1900-01-01', '_test', '_test.pdf', -1, 'legacy')
+            RETURNING id
+        """)
+        speech_id = cur.fetchone()["id"]
+    pg_conn.commit()
+
+    try:
+        write_back(pg_conn, speech_id, "Test summary.", "Test quote.")
+
+        with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("SELECT summary, representative_quote FROM speeches WHERE id = %s",
+                        [speech_id])
+            updated = cur.fetchone()
+
+        assert updated["summary"] == "Test summary."
+        assert updated["representative_quote"] == "Test quote."
+    finally:
+        with pg_conn.cursor() as cur:
+            cur.execute("DELETE FROM speeches WHERE id = %s", [speech_id])
+        pg_conn.commit()

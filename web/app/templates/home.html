@@ -44,9 +44,11 @@
         {% endif %}
       </div>
       <h1 class="vh-display" style="margin:0 0 14px">{{ lead.speaker }}</h1>
-      <p class="vh-lede" style="margin:0 0 18px">{{ lead.section_header }}</p>
+      <p class="vh-lede" style="margin:0 0 18px">
+        {{ lead.summary or lead.section_header }}
+      </p>
       <blockquote class="vh-story__pull">
-        "{{ first_sentence(lead.text) }}"
+        "{{ lead.representative_quote or first_sentence(lead.text) }}"
         <div style="font-style:normal;font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-top:10px">
           — {{ lead.speaker }}, {{ lead.date }}
         </div>

@@ -1,0 +1,116 @@
+"""
+Batch job: generate summary + representative_quote for speeches using Claude Haiku.
+
+Usage:
+    hansard generate-summaries [--batch-size N] [--rate-limit N] [--dry-run]
+
+Restartable: queries WHERE summary IS NULL ORDER BY date DESC,
+so killing and resuming is safe.
+"""
+import json
+import time
+import anthropic
+import psycopg2.extras
+
+MODEL = "claude-haiku-4-5-20251001"
+
+PROMPT_TEMPLATE = """\
+You are processing a Victorian Parliament speech.
+
+Return JSON with exactly two keys:
+- "summary": a 2-sentence plain-English summary of what the MP argued
+- "representative_quote": the single most quotable verbatim sentence from the speech
+
+Speech text:
+<text>{speech_text}</text>"""
+
+
+def parse_response(content: str) -> dict | None:
+    """Parse Claude's JSON response. Returns None on any parse failure."""
+    try:
+        data = json.loads(content)
+        if "summary" in data and "representative_quote" in data:
+            return {"summary": data["summary"],
+                    "representative_quote": data["representative_quote"]}
+        return None
+    except (json.JSONDecodeError, TypeError):
+        return None
+
+
+def fetch_batch(conn, batch_size: int = 100) -> list[dict]:
+    """Fetch next batch of speeches without a summary, most-recent first."""
+    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            SELECT id, speaker, text, date
+            FROM speeches
+            WHERE summary IS NULL AND text IS NOT NULL AND LENGTH(text) > 100
+            ORDER BY date DESC
+            LIMIT %s
+        """, [batch_size])
+        return [dict(r) for r in cur.fetchall()]
+
+
+def fetch_total_remaining(conn) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT COUNT(*) FROM speeches WHERE summary IS NULL AND text IS NOT NULL"
+        )
+        return cur.fetchone()[0]
+
+
+def write_back(conn, speech_id: int, summary: str, quote: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("""
+            UPDATE speeches SET summary = %s, representative_quote = %s
+            WHERE id = %s
+        """, [summary, quote, speech_id])
+    conn.commit()
+
+
+def run(batch_size: int = 100, rate_limit: float = 10.0,
+        dry_run: bool = False) -> None:
+    from web.app.db import get_conn
+
+    client = anthropic.Anthropic()
+    delay = 1.0 / rate_limit
+
+    with get_conn() as conn:
+        total = fetch_total_remaining(conn)
+        print(f"Speeches remaining: {total}")
+
+        processed = 0
+        while True:
+            batch = fetch_batch(conn, batch_size)
+            if not batch:
+                break
+
+            for speech in batch:
+                prompt = PROMPT_TEMPLATE.format(speech_text=speech["text"][:4000])
+                if dry_run:
+                    print(f"[dry-run] Would process speech {speech['id']} "
+                          f"({speech['date']}, {speech['speaker']})")
+                    continue
+
+                try:
+                    message = client.messages.create(
+                        model=MODEL,
+                        max_tokens=512,
+                        messages=[{"role": "user", "content": prompt}],
+                    )
+                    content = message.content[0].text
+                    parsed = parse_response(content)
+                    if parsed:
+                        write_back(conn, speech["id"],
+                                   parsed["summary"],
+                                   parsed["representative_quote"])
+                    else:
+                        print(f"  WARN: unparseable response for speech {speech['id']}")
+                except Exception as e:
+                    print(f"  ERROR: speech {speech['id']}: {e}")
+
+                processed += 1
+                if processed % 100 == 0:
+                    print(f"processed {processed}/{total} speeches")
+                time.sleep(delay)
+
+    print(f"Done. Processed {processed} speeches.")
