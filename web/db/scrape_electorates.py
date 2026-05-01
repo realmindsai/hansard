@@ -13,17 +13,33 @@ _CSV_PATH = os.path.join(os.path.dirname(__file__), "data", "electorates.csv")
 
 
 def fetch_members_json(url: str = VIC_MEMBERS_API) -> list[dict]:
-    """Fetch all current members from the Vic Parliament JSON API."""
-    params = {
-        "page": "1",
-        "pageSize": "200",
-        "member-status": "current",
-        "sortType": "2",
-    }
-    resp = httpx.get(url, params=params, timeout=30, follow_redirects=True)
-    resp.raise_for_status()
-    data = resp.json()
-    return data["result"]["hits"]
+    """Fetch all current members from the Vic Parliament JSON API.
+
+    The API caps hits at 100 per page regardless of pageSize. Paginate
+    until all members are collected.
+    """
+    page_size = 100
+    page = 1
+    all_hits: list[dict] = []
+
+    while True:
+        params = {
+            "page": str(page),
+            "pageSize": str(page_size),
+            "member-status": "current",
+            "sortType": "2",
+        }
+        resp = httpx.get(url, params=params, timeout=30, follow_redirects=True)
+        resp.raise_for_status()
+        data = resp.json()
+        hits = data["result"]["hits"]
+        all_hits.extend(hits)
+        total = data["result"]["totalMatching"]
+        if len(all_hits) >= total or not hits:
+            break
+        page += 1
+
+    return all_hits
 
 
 def parse_members_json(hits: list[dict]) -> list[dict]:
