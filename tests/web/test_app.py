@@ -288,6 +288,40 @@ def test_search_results_template_has_chamber_dot_markup(client):
         assert "vh-chamber-dot" in resp.text
 
 
+def test_debate_has_chamber_chip(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            SELECT filename, section_header FROM speeches
+            WHERE section_header IS NOT NULL AND filename IS NOT NULL LIMIT 1
+        """)
+        row = cur.fetchone()
+    if not row:
+        pytest.skip("No debate data")
+    from urllib.parse import quote
+    resp = client.get(
+        f"/debate/{quote(row['filename'])}/{quote(row['section_header'])}"
+    )
+    assert resp.status_code == 200
+    assert "vh-chip--" in resp.text
+
+def test_debate_long_speech_has_pull_quote(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("""
+            SELECT filename, section_header FROM speeches
+            WHERE length(text) > 1000 AND section_header IS NOT NULL
+            AND filename IS NOT NULL LIMIT 1
+        """)
+        row = cur.fetchone()
+    if not row:
+        pytest.skip("No long speech found")
+    from urllib.parse import quote
+    resp = client.get(
+        f"/debate/{quote(row['filename'])}/{quote(row['section_header'])}"
+    )
+    assert "vh-story__pull" in resp.text
+
 def test_debate_speeches_open_by_default(client, pg_conn):
     import psycopg2.extras
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

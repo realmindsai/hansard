@@ -10,6 +10,9 @@
 
   <div style="margin-bottom:24px">
     <h1 class="vh-h1" style="margin:0 0 4px">{{ section }}</h1>
+    <span class="vh-chip vh-chip--{{ chamber }}">
+      {% if chamber == 'council' %}Legislative Council{% else %}Legislative Assembly{% endif %}
+    </span>
   </div>
 
   <hr class="vh-rule--double">
@@ -31,13 +34,35 @@
     </aside>
 
     <main>
+      {% macro pull_quote(text) %}
+        {%- set sentences = text[:600].replace('!', '.').replace('?', '.').split('.') -%}
+        {%- set ns = namespace(best='', best_len=0) -%}
+        {%- for s in sentences -%}
+          {%- if s|trim|length > 40 and s|trim|length > ns.best_len -%}
+            {%- set ns.best = s|trim -%}
+            {%- set ns.best_len = s|trim|length -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- if ns.best -%}
+        <blockquote class="vh-story__pull" style="margin:12px 0">
+          "{{ ns.best }}"
+        </blockquote>
+        {%- endif -%}
+      {% endmacro %}
+
       {% for speech in speeches %}
       <div class="vh-speaker-turn" id="sp-{{ loop.index }}"
            x-data="{ open: true }">
         <div class="vh-speaker-turn__header">
+          {% if speech.party %}
+          <span class="vh-party vh-party--{{ speech.party }}">{{ speech.party }}</span>
+          {% endif %}
           <span class="vh-speaker-turn__name">{{ speech.speaker }}</span>
           {% if speech.page_no %}<span class="vh-page-ref">p.{{ speech.page_no }}</span>{% endif %}
         </div>
+        {% if speech.text|length > 1000 %}
+          {{ pull_quote(speech.text) }}
+        {% endif %}
         <div x-show="open">
           <p class="vh-speaker-turn__text">{{ speech.text }}</p>
         </div>
