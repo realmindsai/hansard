@@ -163,8 +163,29 @@ def speaker_profile(request: Request, name: str, page: int = Query(default=1)):
                 LIMIT %s OFFSET %s
             """, [name.lower(), page_size, offset])
             speeches = [dict(r) for r in cur.fetchall()]
+
+            # Chamber — most common page_header for this speaker
+            cur.execute("""
+                SELECT page_header FROM speeches
+                WHERE lower(speaker) = %s AND page_header IS NOT NULL
+                GROUP BY page_header ORDER BY COUNT(*) DESC LIMIT 1
+            """, [name.lower()])
+            ph_row = cur.fetchone()
+            ph = (ph_row["page_header"] if ph_row else "") or ""
+            chamber = "council" if "council" in ph.lower() else "assembly"
+
+            # Debate count — unique (filename, section_header) pairs
+            cur.execute("""
+                SELECT COUNT(DISTINCT (filename, section_header)) AS debate_count
+                FROM speeches WHERE lower(speaker) = %s
+            """, [name.lower()])
+            debate_count_row = cur.fetchone()
+            debate_count = debate_count_row["debate_count"] if debate_count_row else 0
+
     return templates.TemplateResponse(request, "speaker.html", context={
         "speaker": dict(speaker),
         "speeches": speeches, "page": page, "page_size": page_size,
+        "chamber": chamber,
+        "debate_count": debate_count,
         "compact_header": True,
     })

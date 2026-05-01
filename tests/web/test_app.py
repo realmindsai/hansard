@@ -322,6 +322,40 @@ def test_debate_long_speech_has_pull_quote(client, pg_conn):
     )
     assert "vh-story__pull" in resp.text
 
+def test_speaker_profile_shows_ind_party(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("SELECT name FROM speakers WHERE party = 'IND' LIMIT 1")
+        row = cur.fetchone()
+    if not row:
+        pytest.skip("No IND speaker in DB")
+    from urllib.parse import quote
+    resp = client.get(f"/speaker/{quote(row['name'])}")
+    assert "vh-party--IND" in resp.text
+
+def test_speaker_profile_has_debate_count(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("SELECT name FROM speakers ORDER BY speech_count DESC LIMIT 1")
+        row = cur.fetchone()
+    if not row:
+        pytest.skip("No speakers in DB")
+    from urllib.parse import quote
+    resp = client.get(f"/speaker/{quote(row['name'])}")
+    assert "debates" in resp.text
+
+def test_speaker_profile_has_chamber_chip(client, pg_conn):
+    import psycopg2.extras
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("SELECT name FROM speakers ORDER BY speech_count DESC LIMIT 1")
+        row = cur.fetchone()
+    if not row:
+        pytest.skip("No speakers in DB")
+    from urllib.parse import quote
+    resp = client.get(f"/speaker/{quote(row['name'])}")
+    assert "vh-chip--" in resp.text
+
+
 def test_debate_speeches_open_by_default(client, pg_conn):
     import psycopg2.extras
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

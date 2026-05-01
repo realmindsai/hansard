@@ -10,12 +10,17 @@
   </div>
 
   <div style="display:flex;gap:14px;align-items:center;margin-bottom:6px">
-    {% if speaker.party and speaker.party != 'IND' %}
+    {% if speaker.party %}
     <span class="vh-party vh-party--{{ speaker.party }}">{{ speaker.party }}</span>
     {% endif %}
+    <span class="vh-chip vh-chip--{{ chamber }}">
+      {% if chamber == 'council' %}Legislative Council{% else %}Legislative Assembly{% endif %}
+    </span>
   </div>
   <h1 class="vh-display" style="margin:0 0 4px">{{ speaker.name|title }}</h1>
   <div class="vh-speaker-stats">
+    <span>{{ debate_count }} debates</span>
+    <span style="color:var(--vh-rule)">·</span>
     <span>{{ speaker.speech_count }} speeches</span>
     <span style="color:var(--vh-rule)">·</span>
     <span class="vh-mono">{{ speaker.first_seen }} – {{ speaker.last_seen }}</span>
