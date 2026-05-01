@@ -1,7 +1,12 @@
 <div class="vh-speaker-grid">
 {% for s in speakers %}
 <a class="vh-speaker-card" href="/speaker/{{ s.name | urlencode }}">
-  <div class="vh-speaker-card__name">{{ s.name | title }}</div>
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
+    {% if s.party %}
+    <span class="vh-party vh-party--{{ s.party }}">{{ s.party }}</span>
+    {% endif %}
+    <div class="vh-speaker-card__name">{{ s.name | title }}</div>
+  </div>
   <div class="vh-speaker-card__count">{{ s.speech_count }} speeches</div>
   {% if s.first_seen or s.last_seen %}
   <div class="vh-speaker-card__dates">{{ s.first_seen or "?" }} – {{ s.last_seen or "?" }}</div>

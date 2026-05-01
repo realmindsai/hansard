@@ -3,8 +3,9 @@
 <div class="vh-result">
   <div class="vh-result__meta">
     {% if r.speaker %}
-    <span class="vh-party vh-party--IND">IND</span>
-    <span class="vh-result__speaker">{{ r.speaker }}</span>
+      {% set party = r.get('party') or 'IND' %}
+      <span class="vh-party vh-party--{{ party }}">{{ party }}</span>
+      <span class="vh-result__speaker">{{ r.speaker }}</span>
     {% endif %}
     <span style="color:var(--vh-rule)">·</span>
     {% set meta = r.get("metadata") or {} %}

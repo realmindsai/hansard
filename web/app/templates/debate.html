@@ -37,7 +37,7 @@
            x-data="{ open: {{ 'true' if speech.text|length <= 500 else 'false' }} }">
         <div class="vh-speaker-turn__header">
           <span class="vh-speaker-turn__name">{{ speech.speaker }}</span>
-          <span class="vh-page-ref">p.{{ speech.page_no }}</span>
+          {% if speech.page_no %}<span class="vh-page-ref">p.{{ speech.page_no }}</span>{% endif %}
         </div>
         <div x-show="open">
           <p class="vh-speaker-turn__text">{{ speech.text }}</p>

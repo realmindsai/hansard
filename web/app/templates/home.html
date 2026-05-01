@@ -38,7 +38,7 @@
         {% if lead.party %}<span class="vh-party vh-party--{{ lead.party }}">{{ lead.party }}</span>{% endif %}
         <b style="color:var(--vh-ink);font-weight:600;margin-left:6px">{{ lead.speaker }}</b>
         <span style="color:var(--vh-rule)">·</span>
-        <span class="vh-mono">p.{{ lead.page_no }}</span>
+        {% if lead.page_no %}<span class="vh-mono">p.{{ lead.page_no }}</span>{% endif %}
         {% if lead.filename and lead.section_header %}
         {% set safe_section = lead.section_header | replace('/', '|') | urlencode %}
         <a href="/debate/{{ lead.filename|urlencode }}/{{ safe_section }}" class="vh-link" style="margin-left:auto">Full speech →</a>

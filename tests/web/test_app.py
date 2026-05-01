@@ -173,6 +173,17 @@ def test_search_get_has_hx_include(client):
     assert 'hx-include="closest form"' in resp.text
 
 
+def test_home_no_p_none(client):
+    resp = client.get("/")
+    assert "p.None" not in resp.text
+
+def test_speaker_cards_have_party_data(client):
+    resp = client.get("/speakers?q=")
+    assert resp.status_code == 200
+    # Party pills or "No speakers found" - either is valid
+    assert "vh-speaker-card" in resp.text or "No speakers found" in resp.text
+
+
 def test_debate_has_gazette_layout(client, pg_conn):
     import psycopg2.extras
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

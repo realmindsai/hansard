@@ -12,13 +12,13 @@ def _fetch_speakers(q: str = "", limit: int = 200) -> list[dict]:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             if q:
                 cur.execute("""
-                    SELECT name, first_seen, last_seen, speech_count
+                    SELECT name, first_seen, last_seen, speech_count, party
                     FROM speakers WHERE name ILIKE %s
                     ORDER BY speech_count DESC LIMIT %s
                 """, [f"%{q}%", limit])
             else:
                 cur.execute("""
-                    SELECT name, first_seen, last_seen, speech_count
+                    SELECT name, first_seen, last_seen, speech_count, party
                     FROM speakers ORDER BY speech_count DESC LIMIT %s
                 """, [limit])
             return [dict(r) for r in cur.fetchall()]

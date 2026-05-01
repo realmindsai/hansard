@@ -47,7 +47,7 @@
       {% endif %}
       <p class="vh-speech-turn__text">{{ speech.text[:500] }}{% if speech.text|length > 500 %}…{% endif %}</p>
       <div style="display:flex;gap:12px;align-items:center;margin-top:6px;font-family:var(--vh-sans);font-size:11px;color:var(--vh-mute)">
-        <span class="vh-mono">p.{{ speech.page_no }}</span>
+        {% if speech.page_no %}<span class="vh-mono">p.{{ speech.page_no }}</span>{% endif %}
         {% if speech.filename and speech.section_header %}
         {% set safe_section = speech.section_header | replace('/', '|') | urlencode %}
         <a href="/debate/{{ speech.filename|urlencode }}/{{ safe_section }}" class="vh-link" style="margin-left:auto">Full debate →</a>
