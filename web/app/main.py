@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse
 from contextlib import asynccontextmanager
 import os
 
@@ -37,3 +37,23 @@ app.include_router(rag_router.router)
 @app.get("/health")
 def health():
     return JSONResponse({"status": "ok", "db": "ok" if _db_ok else "unavailable"})
+
+_COMING_SOON = """<!DOCTYPE html><html><head><title>{title} — Victorian Hansard</title>
+<link rel="stylesheet" href="/static/style.css?v=2"></head>
+<body style="padding:60px;font-family:serif;color:#1A1612;background:#F6F1E7">
+<h1 style="font-size:32px;font-weight:600">{title}</h1>
+<p style="color:#86796B">Coming soon.</p>
+<a href="/" style="color:#7A1F2B">&#8592; Home</a>
+</body></html>"""
+
+@app.get("/bills", response_class=HTMLResponse)
+def bills():
+    return _COMING_SOON.format(title="Topics &amp; Bills")
+
+@app.get("/sittings", response_class=HTMLResponse)
+def sittings():
+    return _COMING_SOON.format(title="Sittings")
+
+@app.get("/reading-room", response_class=HTMLResponse)
+def reading_room():
+    return _COMING_SOON.format(title="Reading Room")
