@@ -44,7 +44,9 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
     prompt = (
         "You are analysing Victorian parliamentary Hansard records.\n"
         "Answer the following question using ONLY the excerpts below.\n"
-        "For each claim, cite the speaker and date in brackets.\n"
+        "Reference sources by number using [1], [2] etc. — numbers correspond "
+        "to the excerpts listed above in order. For each claim, cite the source "
+        "number inline, e.g. 'Housing costs rose [1].'\n"
         "If the excerpts don't contain the answer, say so.\n\n"
         f"Question: {q}\n\n"
         f"Excerpts:\n{context_text}\n\nAnswer:"
@@ -106,7 +108,7 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
         actions_row = " · ".join(actions)
 
         return (
-            "<div class='vh-source'>"
+            f"<div class='vh-source' id='src-{idx}'>"
             f"<div class='vh-source__num'>[{idx}]</div>"
             "<div>"
             f"<blockquote class='vh-source__quote'>“{escape(quote_text)}”</blockquote>"

@@ -356,6 +356,16 @@ def test_speaker_profile_has_chamber_chip(client, pg_conn):
     assert "vh-chip--" in resp.text
 
 
+def test_ask_page_has_meta_row(client):
+    resp = client.get("/ask?q=housing")
+    assert "source-count" in resp.text
+    assert "grounded in verbatim record" in resp.text
+
+def test_ask_page_has_citation_js(client):
+    resp = client.get("/ask?q=housing")
+    assert "src-$1" in resp.text  # the citation link pattern
+
+
 def test_debate_speeches_open_by_default(client, pg_conn):
     import psycopg2.extras
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:

@@ -19,7 +19,13 @@
 
   {% else %}
   <h1 class="vh-display" style="font-size:40px;font-style:italic;margin:0 0 8px">{{ q }}</h1>
-  <div class="vh-meta" style="margin-bottom:28px">Searching the record&hellip;</div>
+  <div class="vh-meta" style="margin-bottom:28px">
+    Asked just now
+    <span style="color:var(--vh-rule)">·</span>
+    <span id="source-count">—</span> sources reviewed
+    <span style="color:var(--vh-rule)">·</span>
+    grounded in verbatim record only
+  </div>
 
   <div class="vh-ask-answer" id="answer-block">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
@@ -80,6 +86,10 @@
                 } catch(e) {
                   sourcesEl.innerHTML = payload;
                 }
+                // Update source count in the meta row
+                var sourceCards = sourcesEl.querySelectorAll('.vh-source');
+                var countEl = document.getElementById('source-count');
+                if (countEl) countEl.textContent = sourceCards.length;
                 return;
               }
               if (payload.indexOf('<div') === 0) {
@@ -89,7 +99,12 @@
               }
               try {
                 var text = JSON.parse(payload);
-                textEl.insertBefore(document.createTextNode(text), cursorEl);
+                // Wrap [N] citation markers in superscript anchor links
+                var cited = text.replace(/\[(\d+)\]/g,
+                    '<sup><a href="#src-$1" class="vh-link">[$1]</a></sup>');
+                var node = document.createElement('span');
+                node.innerHTML = cited;
+                textEl.insertBefore(node, cursorEl);
               } catch(e) {
                 textEl.insertBefore(document.createTextNode(payload), cursorEl);
               }
