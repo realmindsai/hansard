@@ -37,23 +37,26 @@ def parse_response(content: str) -> dict | None:
         return None
 
 
-def fetch_batch(conn, batch_size: int = 100) -> list[dict]:
+def fetch_batch(conn, batch_size: int = 100, since: str | None = None) -> list[dict]:
     """Fetch next batch of speeches without a summary, most-recent first."""
+    since_clause = f"AND date >= '{since}'" if since else ""
     with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-        cur.execute("""
+        cur.execute(f"""
             SELECT id, speaker, text, date
             FROM speeches
             WHERE summary IS NULL AND text IS NOT NULL AND LENGTH(text) > 100
+            {since_clause}
             ORDER BY date DESC
             LIMIT %s
         """, [batch_size])
         return [dict(r) for r in cur.fetchall()]
 
 
-def fetch_total_remaining(conn) -> int:
+def fetch_total_remaining(conn, since: str | None = None) -> int:
+    since_clause = f"AND date >= '{since}'" if since else ""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT COUNT(*) FROM speeches WHERE summary IS NULL AND text IS NOT NULL"
+            f"SELECT COUNT(*) FROM speeches WHERE summary IS NULL AND text IS NOT NULL {since_clause}"
         )
         return cur.fetchone()[0]
 
@@ -68,18 +71,19 @@ def write_back(conn, speech_id: int, summary: str, quote: str) -> None:
 
 
 def run(batch_size: int = 100, rate_limit: float = 10.0,
-        dry_run: bool = False) -> None:
+        dry_run: bool = False, since: str | None = None) -> None:
     from web.app.db import get_conn
 
     client = anthropic.Anthropic()
     delay = 1.0 / rate_limit
 
     with get_conn() as conn:
-        total = fetch_total_remaining(conn)
-        print(f"Speeches remaining: {total}")
+        total = fetch_total_remaining(conn, since=since)
+        scope = f" (since {since})" if since else ""
+        print(f"Speeches remaining{scope}: {total}")
 
         if dry_run:
-            batch = fetch_batch(conn, batch_size=min(batch_size, 10))
+            batch = fetch_batch(conn, batch_size=min(batch_size, 10), since=since)
             for speech in batch:
                 print(f"[dry-run] Would process speech {speech['id']} "
                       f"({speech['date']}, {speech['speaker']})")
@@ -88,7 +92,7 @@ def run(batch_size: int = 100, rate_limit: float = 10.0,
 
         processed = 0
         while True:
-            batch = fetch_batch(conn, batch_size)
+            batch = fetch_batch(conn, batch_size, since=since)
             if not batch:
                 break
             for speech in batch:

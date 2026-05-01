@@ -143,8 +143,9 @@ def scrape_electorates_cmd(dry_run):
 @click.option("--batch-size", default=100, show_default=True)
 @click.option("--rate-limit", default=10.0, show_default=True,
               help="Max API requests per second")
+@click.option("--since", default=None, help="Only process speeches on or after this date (YYYY-MM-DD)")
 @click.option("--dry-run", is_flag=True)
-def generate_summaries_cmd(batch_size, rate_limit, dry_run):
+def generate_summaries_cmd(batch_size, rate_limit, since, dry_run):
     """Generate AI summary + representative_quote for speeches using Claude Haiku."""
     import sys
     from pathlib import Path
@@ -152,7 +153,7 @@ def generate_summaries_cmd(batch_size, rate_limit, dry_run):
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
     from web.db.generate_summaries import run
-    run(batch_size=batch_size, rate_limit=rate_limit, dry_run=dry_run)
+    run(batch_size=batch_size, rate_limit=rate_limit, since=since, dry_run=dry_run)
 
 
 if __name__ == "__main__":
