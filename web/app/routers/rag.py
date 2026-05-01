@@ -1,19 +1,16 @@
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import HTMLResponse, StreamingResponse
-from fastapi.templating import Jinja2Templates
 from urllib.parse import quote
 from html import escape
 from ..search import hybrid_search
 from ..db import get_conn
 from ..config import settings
 from ..rate_limit import allow
+from ..templates_config import templates
 import llm
 import json
-import os
 
 router = APIRouter()
-_tpl_dir = os.path.join(os.path.dirname(__file__), "..", "templates")
-templates = Jinja2Templates(directory=_tpl_dir)
 
 
 

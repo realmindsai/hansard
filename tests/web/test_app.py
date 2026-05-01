@@ -3,6 +3,11 @@ from web.app.main import app
 
 client = TestClient(app)
 
+def test_shared_templates_instance_exists():
+    from web.app.templates_config import templates
+    from fastapi.templating import Jinja2Templates
+    assert isinstance(templates, Jinja2Templates)
+
 def test_health():
     resp = client.get("/health")
     assert resp.status_code == 200

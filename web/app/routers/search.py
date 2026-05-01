@@ -1,14 +1,11 @@
 from typing import List, Optional
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 from ..search import hybrid_search, get_era_dates
 from ..db import get_conn
-import os
+from ..templates_config import templates
 
 router = APIRouter()
-_tpl_dir = os.path.join(os.path.dirname(__file__), "..", "templates")
-templates = Jinja2Templates(directory=_tpl_dir)
 
 
 

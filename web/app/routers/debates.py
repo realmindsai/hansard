@@ -1,14 +1,11 @@
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 from ..db import get_conn
+from ..templates_config import templates
 import psycopg2.extras
 from urllib.parse import unquote
-import os
 
 router = APIRouter()
-_tpl_dir = os.path.join(os.path.dirname(__file__), "..", "templates")
-templates = Jinja2Templates(directory=_tpl_dir)
 
 
 @router.get("/debate/{filename}/{section:path}", response_class=HTMLResponse)
