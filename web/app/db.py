@@ -20,10 +20,19 @@ def get_pool() -> psycopg2.pool.ThreadedConnectionPool:
 def get_conn():
     pool = get_pool()
     conn = pool.getconn()
+    broken = False
     try:
+        if conn.closed:
+            broken = True
+            raise psycopg2.InterfaceError("pooled connection was already closed")
         yield conn
     except Exception:
-        conn.rollback()
+        broken = True
+        try:
+            if not conn.closed:
+                conn.rollback()
+        except Exception:
+            pass
         raise
     finally:
-        pool.putconn(conn)
+        pool.putconn(conn, close=broken)

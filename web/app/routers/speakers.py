@@ -54,9 +54,10 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
             # Sparklines — always all-time, independent of era/party filter
             cur.execute("""
                 SELECT lower(speaker) AS spk,
-                       EXTRACT(year FROM date)::int AS yr,
+                       EXTRACT(year FROM date::date)::int AS yr,
                        COUNT(*) AS n
                 FROM speeches
+                WHERE date IS NOT NULL AND date <> ''
                 GROUP BY lower(speaker), yr
                 ORDER BY lower(speaker), yr
             """)
@@ -92,8 +93,8 @@ def _fetch_featured(limit: int = 3, since: str = "all") -> list[dict]:
         since_clause_sub = f"AND date BETWEEN '{start_d}' AND '{end_d}'"
         since_clause_outer = f"AND s.date BETWEEN '{start_d}' AND '{end_d}'"
     elif since == "year":
-        since_clause_sub = f"AND EXTRACT(year FROM date) = {today.year}"
-        since_clause_outer = f"AND EXTRACT(year FROM s.date) = {today.year}"
+        since_clause_sub = f"AND EXTRACT(year FROM date::date) = {today.year}"
+        since_clause_outer = f"AND EXTRACT(year FROM s.date::date) = {today.year}"
 
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
