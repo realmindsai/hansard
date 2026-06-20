@@ -17,7 +17,15 @@ async def lifespan(app: FastAPI):
         print(f"WARNING: DB unavailable at startup: {e}", flush=True)
     yield
 
-app = FastAPI(title="Victorian Hansard", lifespan=lifespan)
+# Docs disabled: this is a public read-only site; no need to expose the route
+# and parameter inventory via /docs, /redoc, or /openapi.json.
+app = FastAPI(
+    title="Victorian Hansard",
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
 _static_dir = os.path.join(os.path.dirname(__file__), "static")
 app.mount("/static", StaticFiles(directory=_static_dir), name="static")

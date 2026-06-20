@@ -26,7 +26,7 @@
   </div>
   <p class="vh-result__snippet">
     {% if r.get('snippet') %}
-      {{ r.snippet | safe }}
+      {{ r.snippet | safe_snippet }}
     {% else %}
       {{ r.chunk_text | mark_terms(query) | safe }}
     {% endif %}
