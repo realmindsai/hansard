@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}{{ bill.title }} — Victorian Hansard{% endblock %}
+{% block content %}
+<div class="vh-container" style="padding-top:24px;max-width:920px">
+
+  <div style="font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-bottom:16px">
+    <a href="/bills" class="vh-link">Bills</a>
+    <span style="color:var(--vh-rule)">&#8250;</span>
+    <span>{{ bill.year }}</span>
+  </div>
+
+  <h1 class="vh-display" style="margin:0 0 6px">{{ bill.title }}</h1>
+  {# The verbatim Hansard title, kept once for citation. #}
+  <div class="vh-meta vh-mono" style="font-size:11px;margin-bottom:14px">{{ bill.formal_title }}</div>
+
+  <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+    <span class="vh-eyebrow" style="color:var(--vh-ink)">
+      Last recorded stage: {{ bill.last_stage or 'none recorded' }}
+      {% if bill.last_stage_date %}· {{ bill.last_stage_date | human_date }}{% endif %}
+    </span>
+    {% for h in bill.houses %}
+    <span class="vh-chip {% if 'Council' in h %}vh-chip--council{% else %}vh-chip--assembly{% endif %}">{{ h }}</span>
+    {% endfor %}
+  </div>
+
+  {#
+    The caveat sits directly under the stage line, because that line is where a
+    reader would otherwise infer a verdict. Royal assent is recorded for only a
+    minority of bills, so absence proves nothing.
+  #}
+  <p class="vh-meta" style="max-width:62ch">
+    These are the stages recorded in Hansard. A missing stage does not mean it did
+    not happen, and this page does not say whether the bill became law — check the
+    official record.
+  </p>
+
+  <hr class="vh-rule--double" style="margin-top:14px">
+
+  <h2 class="vh-h2" style="margin:22px 0 10px">Passage through the Parliament</h2>
+  <ol class="vh-stage-list">
+    {% for s in bill.stages %}
+    <li class="vh-stage">
+      <div class="vh-stage__name">{{ s.stage }}</div>
+      <div class="vh-stage__when">{{ s.label }}</div>
+      <div class="vh-stage__days">
+        {% for d in s.days %}
+        {% set safe_section = bill.formal_title | replace('/', '|') | urlencode %}
+        <a class="vh-link" href="/debate/{{ (d.filename or '') | urlencode }}/{{ safe_section }}">
+          {{ d.label }}</a><span class="vh-meta"> ({{ d.contributions }})</span>{% if not loop.last %}<span style="color:var(--vh-rule)"> · </span>{% endif %}
+        {% endfor %}
+      </div>
+    </li>
+    {% else %}
+    <li class="vh-meta">No stages recorded.</li>
+    {% endfor %}
+  </ol>
+
+  <h2 class="vh-h2" style="margin:28px 0 10px">Members who spoke</h2>
+  {#
+    Participation only. The page does not characterise anyone as for or against —
+    that is an inference the corpus cannot support, and the same reasoning that
+    keeps a verdict off the stage line keeps a position off this list.
+  #}
+  <p class="vh-meta" style="margin-top:-6px">Ordered by number of contributions. Speaking is not a position.</p>
+  <table class="vh-members-table">
+    <thead>
+      <tr><th>Member</th><th>Party</th><th style="text-align:right">Contributions</th></tr>
+    </thead>
+    <tbody>
+      {% for sp in bill.speakers %}
+      <tr>
+        <td>
+          {% if sp.speaker_key %}
+          <a class="vh-link" href="/speaker/{{ sp.speaker_key | urlencode }}">{{ sp.name }}</a>
+          {% else %}{{ sp.name }}{% endif %}
+        </td>
+        <td>{% if sp.party %}<span class="vh-party vh-party--{{ sp.party }}">{{ sp.party }}</span>{% endif %}</td>
+        <td style="text-align:right;font-family:var(--vh-mono);font-size:12px">{{ sp.contributions }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% set official = bill.stages | map(attribute='days') | sum(start=[]) | map(attribute='pdf_url') | select | first %}
+  {% if official %}
+  <p class="vh-meta" style="margin-top:22px">
+    <a href="{{ official }}" class="vh-link" target="_blank" rel="noopener">
+      Verify against the official record &#8599;
+    </a>
+    &nbsp;·&nbsp;<a href="/about-data" class="vh-link">About this data →</a>
+  </p>
+  {% endif %}
+
+</div>
+{% endblock %}

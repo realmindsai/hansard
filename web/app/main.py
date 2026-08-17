@@ -68,9 +68,69 @@ _COMING_SOON = """<!DOCTYPE html><html><head><title>{title} — Victorian Hansar
 <a href="/" style="color:#7A1F2B">&#8592; Home</a>
 </body></html>"""
 
+BILL_PAGE_LIMIT = 30
+
+_BILL_SORTS = {
+    "recent": lambda b: (b["last_seen"] or "", b["title"]),
+    "contributions": lambda b: (b["contributions"], b["title"]),
+    "title": lambda b: b["title"],
+}
+
+
 @app.get("/bills", response_class=HTMLResponse)
-def bills():
-    return _COMING_SOON.format(title="Topics &amp; Bills")
+def bills_index(request: Request, q: str = "", year: int | None = None,
+                sort: str = "recent", all: int = 0):
+    """Index of bills debated in the corpus (hansard-gx0).
+
+    One URL, two representations — htmx swaps get the rows, a browser gets the
+    page (the same mistake as hansard-419 is easy to repeat here).
+    """
+    from web.app.templates_config import templates
+    from web.app.db import get_conn
+    from web.app.bills import fetch_bills
+
+    sort = sort if sort in _BILL_SORTS else "recent"
+    with get_conn() as conn:
+        bills = fetch_bills(conn)
+
+    years = sorted({b["year"] for b in bills if b["year"]}, reverse=True)
+
+    if q:
+        needle = q.strip().lower()
+        bills = [b for b in bills if needle in b["formal_title"].lower()]
+    if year:
+        bills = [b for b in bills if b["year"] == year]
+
+    bills.sort(key=_BILL_SORTS[sort], reverse=(sort != "title"))
+    total_matching = len(bills)
+    if not all:
+        bills = bills[:BILL_PAGE_LIMIT]
+
+    context = {
+        "bills": bills, "total_matching": total_matching, "years": years,
+        "q": q, "year": year, "sort": sort,
+        "active_nav": "bills", "compact_header": True,
+    }
+    if request.headers.get("HX-Request"):
+        return templates.TemplateResponse(request, "partials/bill_rows.html", context=context)
+    return templates.TemplateResponse(request, "bills.html", context=context)
+
+
+@app.get("/bills/{slug}", response_class=HTMLResponse)
+def bill_detail(request: Request, slug: str):
+    """One bill: its recorded stages and the members who spoke."""
+    from fastapi import HTTPException
+    from web.app.templates_config import templates
+    from web.app.db import get_conn
+    from web.app.bills import fetch_bill
+
+    with get_conn() as conn:
+        bill = fetch_bill(conn, slug)
+    if bill is None:
+        raise HTTPException(404, "Bill not found")
+    return templates.TemplateResponse(request, "bill.html", context={
+        "bill": bill, "active_nav": "bills", "compact_header": True,
+    })
 
 @app.get("/sittings", response_class=HTMLResponse)
 def sittings_index(request: Request):

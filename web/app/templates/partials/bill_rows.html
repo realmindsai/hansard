@@ -1,0 +1,47 @@
+{#
+  Bill list rows. Bounded by default with an explicit show-all, following the
+  members-table lessons (hansard-ws5): a 544-row wall is no better than a 200-row
+  one. "Last recorded stage" is deliberately not a verdict — see bills.py.
+#}
+<table class="vh-members-table">
+  <thead>
+    <tr>
+      <th>Bill</th>
+      <th>Last recorded stage</th>
+      <th>Active</th>
+      <th style="text-align:right">Contributions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for b in bills %}
+    <tr>
+      <td><a class="vh-link" href="/bills/{{ b.slug }}">{{ b.title }}</a></td>
+      <td class="vh-meta">
+        {{ b.last_stage or '—' }}
+        {% if b.last_stage_date %}
+        <span style="color:var(--vh-mute)">· {{ b.last_stage_date | human_date }}</span>
+        {% endif %}
+      </td>
+      <td class="vh-mono" style="font-size:11px">
+        {{ (b.first_seen or '?')[:7] }}{% if b.last_seen and b.last_seen[:7] != b.first_seen[:7] %} – {{ b.last_seen[:7] }}{% endif %}
+      </td>
+      <td style="text-align:right;font-family:var(--vh-mono);font-size:12px">{{ b.contributions }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="vh-meta">No bills match these filters.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+{% if total_matching and bills|length < total_matching %}
+<div style="padding:12px 0;font-family:var(--vh-sans);font-size:12px">
+  <span style="color:var(--vh-mute)">Showing {{ bills|length }} of {{ total_matching }} bills</span>
+  <a class="vh-link" style="margin-left:10px" href="#"
+     hx-get="/bills?all=1" hx-target="#bill-list" hx-swap="innerHTML"
+     hx-include="#bill-controls">Show all {{ total_matching }} →</a>
+</div>
+{% elif total_matching %}
+<div style="padding:12px 0;font-family:var(--vh-sans);font-size:12px;color:var(--vh-mute)">
+  Showing all {{ total_matching }} bills
+</div>
+{% endif %}

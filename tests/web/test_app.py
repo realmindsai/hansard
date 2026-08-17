@@ -393,10 +393,12 @@ def test_debate_speeches_open_by_default(client, pg_conn):
     assert "open: true" in resp.text
 
 
-def test_bills_route_returns_200():
+def test_bills_route_is_no_longer_a_stub():
+    """hansard-gx0: /bills was a 'Coming soon.' page with no site chrome."""
     resp = client.get("/bills")
     assert resp.status_code == 200
-    assert "Coming soon" in resp.text
+    assert "Coming soon" not in resp.text
+    assert "vh-masthead" in resp.text
 
 
 def test_sittings_route_is_no_longer_a_stub():
@@ -572,3 +574,64 @@ def test_sitting_day_rejects_a_non_date(client):
 
 def test_sitting_day_404s_for_a_non_sitting_date(client, pg_conn):
     assert client.get("/sittings/1900-01-01").status_code == 404
+
+
+def test_bills_index_is_a_full_page(client, pg_conn):
+    """hansard-gx0: replaced the 'Coming soon.' stub."""
+    resp = client.get("/bills")
+    assert resp.status_code == 200
+    assert "Coming soon" not in resp.text
+    assert "<!DOCTYPE html>" in resp.text
+    assert "vh-masthead" in resp.text
+    assert "vh-members-table" in resp.text
+
+
+def test_bills_index_serves_fragment_to_htmx(client, pg_conn):
+    resp = client.get("/bills", headers={"HX-Request": "true"})
+    assert resp.status_code == 200
+    assert "<!DOCTYPE html>" not in resp.text
+    assert "vh-members-table" in resp.text
+
+
+def test_bills_index_states_the_caveat(client, pg_conn):
+    """The page must not let a reader infer a verdict from a missing stage."""
+    import re
+    text = re.sub(r"\s+", " ", client.get("/bills").text)
+    assert "does not say whether a bill became law" in text
+    assert "Stages shown are those recorded in Hansard" in text
+
+
+def test_bill_detail_renders_a_stage_timeline(client, pg_conn):
+    from web.app.bills import fetch_bills
+    bills = fetch_bills(pg_conn)
+    if not bills:
+        pytest.skip("No bills in corpus")
+    resp = client.get(f"/bills/{bills[0]['slug']}")
+    assert resp.status_code == 200
+    assert "Passage through the Parliament" in resp.text
+    assert "vh-stage" in resp.text
+
+
+def test_bill_detail_never_claims_passed_or_defeated(client, pg_conn):
+    """Royal assent is recorded for only 28% of bills, so a verdict would be a
+    factual error on 235 bills that reached third reading."""
+    from web.app.bills import fetch_bills
+    bills = fetch_bills(pg_conn)
+    if not bills:
+        pytest.skip("No bills in corpus")
+    for b in bills[:5]:
+        text = client.get(f"/bills/{b['slug']}").text
+        body = text.split("</head>")[-1].lower()
+        assert "became law" not in body.replace("does not say whether the bill became law", "")
+        assert ">passed<" not in body
+        assert "defeated" not in body
+
+
+def test_bill_detail_404s_for_unknown_slug(client, pg_conn):
+    assert client.get("/bills/no-such-bill-9999").status_code == 404
+
+
+def test_bills_nav_label_is_bills_not_topics(client):
+    text = client.get("/").text
+    assert ">Bills<" in text
+    assert "Topics" not in text

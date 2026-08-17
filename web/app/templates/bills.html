@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Bills — Victorian Hansard{% endblock %}
+{% block content %}
+<div class="vh-container" style="padding-top:24px">
+
+  <div class="vh-eyebrow" style="color:var(--vh-ink)">Bills</div>
+  <h1 class="vh-display" style="margin:6px 0 10px">Legislation before the Parliament</h1>
+  <p class="vh-lede" style="max-width:62ch">
+    Every bill debated in the searchable record, with the stages of its passage as
+    Hansard recorded them.
+  </p>
+
+  {#
+    The honest caveat, stated where the claim would otherwise be inferred.
+    Royal assent is recorded for only a minority of bills, so a missing stage is
+    not evidence that it did not happen — see the design spec.
+  #}
+  <p class="vh-meta" style="max-width:62ch">
+    Stages shown are those recorded in Hansard. A bill may have progressed further
+    than the record here shows, so this page does not say whether a bill became
+    law. {{ coverage_sentence() }}
+  </p>
+
+  <hr class="vh-rule--double" style="margin-top:16px">
+
+  <div id="bill-controls"
+       style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:16px 0 12px">
+    <input type="search" name="q" value="{{ q }}"
+      style="padding:8px 12px;border:1px solid var(--vh-rule);border-radius:4px;font-family:var(--vh-serif);font-size:15px;background:var(--vh-card);color:var(--vh-ink);outline:none;min-width:240px"
+      placeholder="Filter bills by title…"
+      hx-get="/bills" hx-trigger="input changed delay:200ms"
+      hx-target="#bill-list" hx-swap="innerHTML" hx-include="#bill-controls">
+
+    <label class="vh-filter-chip" style="border:0;padding-left:0">
+      <span style="color:var(--vh-mute)">Year</span>
+      <select name="year"
+              hx-get="/bills" hx-trigger="change"
+              hx-target="#bill-list" hx-swap="innerHTML" hx-include="#bill-controls"
+              style="font-family:var(--vh-sans);font-size:12px;padding:4px 6px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card);color:var(--vh-ink)">
+        <option value="">All years</option>
+        {% for y in years %}
+        <option value="{{ y }}" {% if year == y %}selected{% endif %}>{{ y }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="vh-filter-chip" style="border:0;padding-left:0">
+      <span style="color:var(--vh-mute)">Sort</span>
+      <select name="sort"
+              hx-get="/bills" hx-trigger="change"
+              hx-target="#bill-list" hx-swap="innerHTML" hx-include="#bill-controls"
+              style="font-family:var(--vh-sans);font-size:12px;padding:4px 6px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card);color:var(--vh-ink)">
+        <option value="recent" {% if sort == 'recent' %}selected{% endif %}>Most recent activity</option>
+        <option value="contributions" {% if sort == 'contributions' %}selected{% endif %}>Most debated</option>
+        <option value="title" {% if sort == 'title' %}selected{% endif %}>Title</option>
+      </select>
+    </label>
+  </div>
+
+  <div id="bill-list">
+    {% include "partials/bill_rows.html" %}
+  </div>
+
+</div>
+{% endblock %}
