@@ -8,6 +8,7 @@ Restartable: queries WHERE summary IS NULL ORDER BY date DESC,
 so killing and resuming is safe.
 """
 import json
+import re
 import time
 import os
 import anthropic
@@ -27,16 +28,58 @@ Speech text:
 <text>{speech_text}</text>"""
 
 
+# Ask the API to constrain the response shape rather than relying on the prompt.
+# Without this the model returns its JSON inside a ```json fence, json.loads
+# rejects it, and the job logs "unparseable" for every paid call while writing
+# nothing (which is exactly what happened on the first scheduled run).
+SUMMARY_SCHEMA = {
+    "format": {
+        "type": "json_schema",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "summary": {"type": "string"},
+                "representative_quote": {"type": "string"},
+            },
+            "required": ["summary", "representative_quote"],
+            "additionalProperties": False,
+        },
+    }
+}
+
+
+def _json_candidates(content: str):
+    """Yield progressively more forgiving readings of a model response."""
+    text = content.strip()
+    yield text
+    # ```json ... ``` or a bare ``` ... ``` fence
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
+    if fenced:
+        yield fenced.group(1).strip()
+    # First {...} block, for a response with surrounding prose
+    braced = re.search(r"\{.*\}", text, re.DOTALL)
+    if braced:
+        yield braced.group(0)
+
+
 def parse_response(content: str) -> dict | None:
-    """Parse Claude's JSON response. Returns None on any parse failure."""
-    try:
-        data = json.loads(content)
-        if "summary" in data and "representative_quote" in data:
+    """Parse the model's JSON response. Returns None on any parse failure.
+
+    Tolerates a markdown fence and surrounding prose: the request asks for
+    structured output, but a parser that only accepted bare JSON silently
+    discarded every response the one time that guarantee was missing.
+    """
+    if not content:
+        return None
+    for candidate in _json_candidates(content):
+        try:
+            data = json.loads(candidate)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(data, dict) and "summary" in data and "representative_quote" in data:
             return {"summary": data["summary"],
                     "representative_quote": data["representative_quote"]}
-        return None
-    except (json.JSONDecodeError, TypeError):
-        return None
+    return None
 
 
 def fetch_batch(conn, batch_size: int = 100, since: str | None = None) -> list[dict]:
@@ -132,6 +175,7 @@ def run(batch_size: int = 100, rate_limit: float = 10.0,
                     message = client.messages.create(
                         model=MODEL,
                         max_tokens=512,
+                        output_config=SUMMARY_SCHEMA,
                         messages=[{"role": "user", "content": prompt}],
                     )
                     content = message.content[0].text
