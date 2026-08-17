@@ -104,6 +104,32 @@ HTTP 200). `external_url` is a search-session-scoped `isysquery/<uuid>` link and
 **dead — 404 on every row**; never build a citation on it. `fetched_at` is populated
 per speech and is the real "last updated" source.
 
+### Bills, Sittings and the Ask cache
+
+Three browse axes now exist beside search: **speaker** (`/speaker/<key>`), **day**
+(`/sittings/<date>`), and **bill** (`/bills/<slug>`).
+
+**Bills** (`web/app/bills.py`) are `section_header` values ending in `BILL <year>`
+— 544 of them. Do **not** loosen this to "contains BILL": that matches condolence
+motions for people named Bill (`BROTHER BILL FIRMAN`, `WILLIAM ‘BILL’ CHURCH, OAM`)
+and year-less references. Bill identity needs **no** canonicalisation, unlike
+speakers: the full title is the identity, and stripping the parenthetical merges
+five different `JUSTICE LEGISLATION AMENDMENT (…) BILL 2025` bills into one.
+
+`activity_type` supplies the legislative lifecycle. Only values in `STAGE_ORDER`
+count as passage; anything else (question time, members statements, petitions)
+renders under "Also raised in" so the record stays complete without being
+mislabelled.
+
+**No page asserts whether a bill passed.** Royal assent is recorded for 157 of 568
+bills while 392 reached third reading, so absence of assent is not evidence of
+failure. A test asserts no bill page contains a passed/defeated claim; keep it.
+
+**Ask answers are cached** (`web/app/ask_cache.py`, `ask_answers` table) on
+(normalised question, corpus fingerprint). Revisiting a question serves the stored
+answer — `?refresh=1` is the only thing that regenerates. The fingerprint means a
+refresh that adds speeches retires cached answers automatically.
+
 ## Corpus refresh (scheduled)
 
 ```
