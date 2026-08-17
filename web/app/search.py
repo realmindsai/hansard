@@ -34,6 +34,9 @@ def hybrid_search(
     party: list[str] | None = None,
     mode: str = "semantic",
     limit: int = 10,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    activity_type: str | None = None,
 ) -> list[dict]:
     """Hybrid vector + FTS search with RRF merge."""
     chamber = chamber or []
@@ -82,6 +85,18 @@ def hybrid_search(
                 era_clauses.append(f"s.date BETWEEN '{start}' AND '{end}'")
         if era_clauses:
             speech_where_parts.append(f"({' OR '.join(era_clauses)})")
+
+    # explicit date range / activity type — added for the AI interface (MCP
+    # search tools); speeches.date is TEXT ISO so string comparison is correct
+    if date_from:
+        speech_where_parts.append("s.date >= %(date_from)s")
+        params["date_from"] = date_from
+    if date_to:
+        speech_where_parts.append("s.date <= %(date_to)s")
+        params["date_to"] = date_to
+    if activity_type:
+        speech_where_parts.append("s.activity_type = %(activity_type)s")
+        params["activity_type"] = activity_type
 
     # party — dedicated JOIN alias "spf" to avoid collision with sp2
     party_join = ""
