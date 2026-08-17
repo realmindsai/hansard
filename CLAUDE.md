@@ -41,6 +41,41 @@ On totoro:
   - `speakers` — ~193 distinct MPs aggregated from speeches
   - `extraction_log` — per-day extraction state for resume
 
+### Storage: hansard objects live on NVMe, not the tank mirror (2026-08-18)
+
+The cluster's `data_directory` is `/tank/services/postgres/data` — the **spinning**
+2×6TB mirror. Semantic search was taking 6–22 s per novel query because each new
+query vector walks uncached HNSW graph regions, and a random read on that mirror
+costs ~25 ms (`EXPLAIN (ANALYZE, BUFFERS)` showed 2202 ms of a 2212 ms query was
+`I/O Timings: shared read`). Repeating the *same* query was 62 ms, which is what
+made it look intermittent. The HNSW index was being used correctly the whole time
+— this was never a query-plan or embedding-model problem.
+
+Fix: all 17 `public` tables/indexes moved to the pre-existing `nvme` tablespace
+(`/nvme/models/postgres`, ZHITAI NVMe). Novel queries went 6–8 s → **~70 ms**, and
+`sdb`/`sdc` utilisation dropped from 92–95% to ~1%.
+
+`ALTER DATABASE hansard SET default_tablespace = nvme` is set, so new objects land
+there automatically. **But `CREATE INDEX` with an explicit `TABLESPACE` clause, or
+a restore from a dump that carries tablespace info, can put things back on the
+mirror.** After any schema migration or reindex, re-audit:
+
+```sql
+SELECT COALESCE(ts.spcname,'pg_default(HDD)') AS loc, count(*)
+FROM pg_class c LEFT JOIN pg_tablespace ts ON c.reltablespace = ts.oid
+WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','i')
+GROUP BY 1;   -- expect: nvme | 17
+```
+
+Two consequences: `pg_basebackup`/dump-restore must account for the tablespace, and
+the DB now depends on `/nvme/models` being mounted.
+
+Do **not** reach for `pg_prewarm` here — tried it, and it made things *worse*.
+totoro runs with ~1 GB free of 62 GB and 14 GB already in swap (ZFS ARC at 11.5 GB
+plus `shared_buffers=8 GB` double-cache), so forcing 1.2 GB of index into
+`shared_buffers` just pushed other pages out to swap. That memory pressure is
+still unaddressed and is a separate problem from search latency.
+
 ## Scraper (`download_hansard/`)
 
 Idempotent. Single entry point. Spec: `docs/superpowers/specs/2026-04-27-idempotent-hansard-download-design.md`.
@@ -99,6 +134,25 @@ pkill -f "ssh -f -N -L 15433"
 ```
 
 Tests skip silently if `HANSARD_PG_DSN` is unset.
+
+## Web service config (`web/.env` on totoro)
+
+Read by `web/app/config.py` (pydantic-settings, `HANSARD_` prefix):
+
+| Var | Notes |
+|---|---|
+| `HANSARD_LLM_MODEL` | `anthropic/claude-haiku-4-5-20251001`. Switched off OpenAI 2026-08-18 when that account hit `credit_balance_exhausted` and every `/ask` answer became a 429 dump. Auth comes from the `anthropic` key already in the `llm` keystore on totoro — no env var needed. |
+| `HANSARD_SLACK_WEBHOOK_URL` | Ops alerts for `/ask` failures. **Empty = alerting disabled** (best-effort, never breaks a response). Currently unset in prod. |
+| `HANSARD_PG_DSN`, `HANSARD_EMBED_URL`, `HANSARD_EMBED_MODEL`, `HANSARD_DEBUG` | See `config.py` for defaults. |
+
+`/ask` never renders a provider exception to the page — `routers/rag.py` logs the
+traceback, fires the Slack webhook, and emits a JSON-encoded `FRIENDLY_ERROR`
+through the same SSE path as normal tokens. The client JSON-parses payloads, so an
+error path that yields bare HTML renders as escaped-entity soup (that was the
+original bug). Both failure points are covered: the pre-stream `hybrid_search` call
+and the in-stream LLM iteration. Regression tests: `tests/web/test_rag_errors.py`
+(these mock the LLM and Slack deliberately — see the module docstring for why that
+doesn't violate the no-mocks rule in `tests/web/conftest.py`).
 
 ## Commit convention
 
