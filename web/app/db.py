@@ -26,6 +26,18 @@ def get_conn():
             broken = True
             raise psycopg2.InterfaceError("pooled connection was already closed")
         yield conn
+        # End the transaction before the connection goes back to the pool.
+        # psycopg2 opens one implicitly on the first statement, so without this a
+        # pooled connection is returned "idle in transaction" and keeps holding
+        # its read locks indefinitely. That blocked a speakers rebuild for 20
+        # minutes (TRUNCATE/DELETE waiting on a lock held by a finished search
+        # request) and also pins the vacuum horizon. Rollback rather than commit:
+        # these routes are read-only, and anything that writes commits itself.
+        if not conn.closed:
+            try:
+                conn.rollback()
+            except Exception:
+                broken = True
     except Exception:
         broken = True
         try:

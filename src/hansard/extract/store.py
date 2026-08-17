@@ -227,8 +227,13 @@ def rebuild_speakers(conn) -> int:
 
         speakers, parties = merge_speakers(rows, sitting_rows=sitting_rows)
 
-        cur.execute("TRUNCATE speakers;")
-        cur.execute("TRUNCATE speaker_parties;")
+        # DELETE, not TRUNCATE. TRUNCATE needs ACCESS EXCLUSIVE, so a single
+        # concurrent reader — an ordinary search request holding a lock on
+        # speakers — blocks the rebuild indefinitely. This runs nightly from the
+        # refresh timer against a live site, so it has to coexist with readers.
+        # These tables are ~200 and ~200 rows; DELETE costs nothing here.
+        cur.execute("DELETE FROM speakers;")
+        cur.execute("DELETE FROM speaker_parties;")
         for s in speakers:
             cur.execute(_INSERT_SPEAKER_SQL, s)
         for p in parties:

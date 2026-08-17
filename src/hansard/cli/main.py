@@ -165,6 +165,7 @@ def rebuild_speakers_cmd(ctx):
     canonical identity and rewrites the party timeline (see hansard.names).
     """
     import psycopg2
+    from psycopg2.extras import execute_values
     from hansard.names import canonical_key
     from hansard.extract.store import rebuild_speakers
 
@@ -175,20 +176,30 @@ def rebuild_speakers_cmd(ctx):
     conn = psycopg2.connect(dsn)
     try:
         with conn.cursor() as cur:
-            # One UPDATE per distinct raw spelling (~200), not per speech row.
             cur.execute("""
                 SELECT DISTINCT trim(speaker) FROM speeches
                 WHERE speaker IS NOT NULL AND trim(speaker) <> ''
             """)
             raw_names = [r[0] for r in cur.fetchall()]
-            updated = 0
-            for raw in raw_names:
-                cur.execute(
-                    "UPDATE speeches SET speaker_key = %s "
-                    "WHERE trim(speaker) = %s AND speaker_key IS DISTINCT FROM %s",
-                    [canonical_key(raw), raw, canonical_key(raw)],
+
+            # One UPDATE joined against a VALUES list, not one statement per
+            # spelling: trim(speaker) is not indexed, so ~200 separate UPDATEs
+            # meant ~200 sequential scans of 100k rows. This runs nightly.
+            if raw_names:
+                mapping = [(raw, canonical_key(raw)) for raw in raw_names]
+                execute_values(
+                    cur,
+                    """
+                    UPDATE speeches s SET speaker_key = m.key
+                    FROM (VALUES %s) AS m(raw, key)
+                    WHERE trim(s.speaker) = m.raw
+                      AND s.speaker_key IS DISTINCT FROM m.key
+                    """,
+                    mapping,
                 )
-                updated += cur.rowcount
+                updated = cur.rowcount
+            else:
+                updated = 0
         click.echo(f"speaker_key: {len(raw_names)} spellings, {updated} speech rows updated")
 
         n = rebuild_speakers(conn)
