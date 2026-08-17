@@ -16,6 +16,7 @@ Rules this module enforces:
 from __future__ import annotations
 
 import datetime as _dt
+import decimal as _decimal
 
 from .display import human_date
 
@@ -115,6 +116,8 @@ def json_payload(stats: dict, title: str, rows: list[dict]) -> dict:
     def _clean(value):
         if isinstance(value, (_dt.datetime, _dt.date)):
             return value.isoformat()
+        if isinstance(value, _decimal.Decimal):
+            return float(value)
         return value
     return {
         "what": title,

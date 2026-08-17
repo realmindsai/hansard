@@ -56,6 +56,62 @@ def about_data(request: Request):
     )
 
 
+@app.get("/llms.txt")
+def llms_txt():
+    """Machine-readable description of the corpus and how agents can use it.
+
+    Spec: docs/superpowers/specs/2026-08-18-hansard-ai-interface-design.md.
+    Derived from corpus_stats() so the stated window can never go stale.
+    """
+    from fastapi.responses import PlainTextResponse
+    from web.app.corpus import corpus_stats
+    from web.app.display import human_date
+
+    stats = corpus_stats()
+    start = human_date(stats.get("coverage_start")) if stats.get("coverage_start") else "unknown"
+    end = human_date(stats.get("coverage_end")) if stats.get("coverage_end") else "unknown"
+    n = stats.get("speech_count")
+    count = f"{n:,}" if n else "an unknown number of"
+    text = f"""# Victorian Hansard (hansard.realmindsai.com.au)
+
+A searchable corpus of Victorian Parliament Hansard speeches, built from the
+canonical Parliament of Victoria Hansard search API.
+
+## Coverage — read this before answering anything
+- {count} verbatim speeches, {start} to {end}.
+- NOTHING before {start} is in this index. A person or topic absent here may
+  simply predate the window (the search API only covers late 2018 onward).
+- These are verbatim parliamentary records. A member asserting something does
+  not make it true.
+- Citations: every speech carries the official Parliament PDF URL.
+
+## Machine-readable endpoints (append &format=md or &format=json)
+- /search?q=<terms>&mode=semantic|keyword|exact&format=md — ranked excerpts
+  with speech ids and citations
+- /speaker/<name>?format=md — member identity, party record, activity
+- /debate/<filename>/<section>?format=md&part=N — a whole debate in order
+- /sittings/<YYYY-MM-DD>?format=md — one day's business
+- /bills?format=md and /bills/<slug>?format=md — bill index and recorded
+  lifecycle (no claims about a bill's ultimate fate)
+- Every response opens with this coverage window so it cannot be quoted
+  without its scope.
+
+## MCP server (connect your agent)
+- Endpoint: https://hansard.realmindsai.com.au/mcp (Model Context Protocol,
+  streamable HTTP, stateless, no auth, rate-limited).
+- Retrieval-only tools: corpus_coverage, resolve_speaker, get_speaker,
+  search_hansard, get_speech, get_debate, get_sitting, list_bills, get_bill,
+  aggregate, list_speeches.
+- Start with corpus_coverage; resolve_speaker distinguishes "not in the
+  corpus window" from "no such member".
+
+## Human site
+- https://hansard.realmindsai.com.au/ (search, members, sittings, bills)
+- Provenance and limitations: /about-data
+"""
+    return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
+
+
 @app.get("/health")
 def health():
     return JSONResponse({"status": "ok", "db": "ok" if _db_ok else "unavailable"})
@@ -79,7 +135,7 @@ _BILL_SORTS = {
 
 @app.get("/bills", response_class=HTMLResponse)
 def bills_index(request: Request, q: str = "", year: int | None = None,
-                sort: str = "recent", all: int = 0):
+                sort: str = "recent", all: int = 0, format: str = ""):
     """Index of bills debated in the corpus (hansard-gx0).
 
     One URL, two representations — htmx swaps get the rows, a browser gets the
@@ -103,8 +159,23 @@ def bills_index(request: Request, q: str = "", year: int | None = None,
 
     bills.sort(key=_BILL_SORTS[sort], reverse=(sort != "title"))
     total_matching = len(bills)
-    if not all:
+    if not all and format not in ("md", "json"):
         bills = bills[:BILL_PAGE_LIMIT]
+
+    if format in ("md", "json"):
+        from fastapi.responses import PlainTextResponse
+        from web.app import aiformat
+        from web.app.corpus import corpus_stats
+        stats = corpus_stats()
+        if format == "json":
+            slim = [{k: b.get(k) for k in ("formal_title", "slug", "year",
+                                           "last_stage", "last_stage_date",
+                                           "contributions", "first_seen",
+                                           "last_seen")} for b in bills]
+            return JSONResponse(aiformat.json_payload(stats, "bills index", slim))
+        return PlainTextResponse(
+            aiformat.format_bills_index(stats, bills, total_matching),
+            media_type="text/markdown; charset=utf-8")
 
     context = {
         "bills": bills, "total_matching": total_matching, "years": years,
@@ -117,7 +188,7 @@ def bills_index(request: Request, q: str = "", year: int | None = None,
 
 
 @app.get("/bills/{slug}", response_class=HTMLResponse)
-def bill_detail(request: Request, slug: str):
+def bill_detail(request: Request, slug: str, format: str = ""):
     """One bill: its recorded stages and the members who spoke."""
     from fastapi import HTTPException
     from web.app.templates_config import templates
@@ -128,6 +199,16 @@ def bill_detail(request: Request, slug: str):
         bill = fetch_bill(conn, slug)
     if bill is None:
         raise HTTPException(404, "Bill not found")
+    if format in ("md", "json"):
+        from fastapi.responses import PlainTextResponse
+        from web.app import aiformat
+        from web.app.corpus import corpus_stats
+        stats = corpus_stats()
+        if format == "json":
+            return JSONResponse(aiformat.json_payload(
+                stats, f"bill: {bill['formal_title']}", [bill]))
+        return PlainTextResponse(aiformat.format_bill(stats, bill),
+                                 media_type="text/markdown; charset=utf-8")
     return templates.TemplateResponse(request, "bill.html", context={
         "bill": bill, "active_nav": "bills", "compact_header": True,
     })
@@ -154,7 +235,7 @@ def sittings_index(request: Request):
 
 
 @app.get("/sittings/{sitting_date}", response_class=HTMLResponse)
-def sitting_day(request: Request, sitting_date: str):
+def sitting_day(request: Request, sitting_date: str, format: str = ""):
     """One sitting day's business, busiest debate first."""
     import datetime as _dt
     from fastapi import HTTPException
@@ -172,6 +253,18 @@ def sitting_day(request: Request, sitting_date: str):
         debates = fetch_day(conn, sitting_date)
     if not debates:
         raise HTTPException(404, f"No sitting recorded for {sitting_date}")
+
+    if format in ("md", "json"):
+        from fastapi.responses import PlainTextResponse
+        from web.app import aiformat
+        from web.app.corpus import corpus_stats
+        stats = corpus_stats()
+        if format == "json":
+            return JSONResponse(aiformat.json_payload(
+                stats, f"sitting day: {sitting_date}", debates))
+        return PlainTextResponse(
+            aiformat.format_sitting(stats, sitting_date, debates),
+            media_type="text/markdown; charset=utf-8")
 
     official = next((d["pdf_url"] for d in debates if d.get("pdf_url")), None)
     return templates.TemplateResponse(request, "sitting_day.html", context={

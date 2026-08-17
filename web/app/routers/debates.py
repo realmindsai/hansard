@@ -11,7 +11,8 @@ router = APIRouter()
 
 
 @router.get("/debate/{filename}/{section:path}", response_class=HTMLResponse)
-def debate_view(request: Request, filename: str, section: str):
+def debate_view(request: Request, filename: str, section: str,
+                format: str = "", part: int = 1):
     filename = unquote(filename)
     section = unquote(section).replace('|', '/')
 
@@ -38,6 +39,19 @@ def debate_view(request: Request, filename: str, section: str):
 
     if not speeches:
         raise HTTPException(404, f"No speeches found for section '{section}' in {filename}")
+
+    if format in ("md", "json"):
+        from fastapi.responses import JSONResponse, PlainTextResponse
+        from .. import aiformat
+        from ..corpus import corpus_stats
+        stats = corpus_stats()
+        date = speeches[0].get("date") or sitting_date or ""
+        if format == "json":
+            return JSONResponse(aiformat.json_payload(
+                stats, f"debate: {section} — {date}", speeches))
+        return PlainTextResponse(
+            aiformat.format_debate(stats, section, date, speeches, part=part),
+            media_type="text/markdown; charset=utf-8")
 
     # house is the populated column; page_header is NULL corpus-wide.
     ph = (speeches[0].get("house") or speeches[0].get("page_header") or "")

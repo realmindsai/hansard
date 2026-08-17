@@ -209,7 +209,33 @@ def speakers_partial(
 
 
 @router.get("/speaker/{name}", response_class=HTMLResponse)
-def speaker_profile(request: Request, name: str, page: int = Query(default=1)):
+def speaker_profile(request: Request, name: str, page: int = Query(default=1),
+                    format: str = Query(default="")):
+    if format in ("md", "json"):
+        from fastapi.responses import JSONResponse, PlainTextResponse
+        from .. import aiformat
+        from ..corpus import corpus_stats
+        from ..queries import speaker_profile as fetch_profile
+        with get_conn() as conn:
+            profile = fetch_profile(conn, name)
+        stats = corpus_stats()
+        if profile is None:
+            note = aiformat.out_of_coverage_note(stats, name)
+            if format == "json":
+                return JSONResponse(aiformat.json_payload(
+                    stats, f"member: {name} (not in corpus)", []) | {"note": note},
+                    status_code=404)
+            return PlainTextResponse(
+                aiformat.envelope(stats, f"member: {name}", "no matching member",
+                                  notes=(note,)),
+                media_type="text/markdown; charset=utf-8", status_code=404)
+        if format == "json":
+            return JSONResponse(aiformat.json_payload(
+                stats, f"member: {profile.get('display_name') or name}",
+                [profile]))
+        return PlainTextResponse(aiformat.format_speaker(stats, profile),
+                                 media_type="text/markdown; charset=utf-8")
+
     page_size = 50
     offset = (page - 1) * page_size
     with get_conn() as conn:
