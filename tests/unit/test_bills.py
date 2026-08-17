@@ -188,3 +188,55 @@ class TestBuildBill:
 
     def test_no_rows(self):
         assert build_bill("A BILL 2021", []) is None
+
+
+class TestStagesVersusOtherBusiness:
+    """Appending unrecognised activity types to the passage timeline mislabels
+    them: 'Questions without notice', 'Members statements' and 'Petitions' are
+    business that MENTIONED the bill, not stages of its passage. Keep them (the
+    record is complete) but present them separately.
+    """
+
+    ROWS = [
+        {"activity_type": "Second reading", "date": "2021-10-27", "contributions": 56,
+         "speakers": 20, "filename": "f1", "pdf_url": None, "house": "Legislative Assembly"},
+        {"activity_type": "Royal assent", "date": "2022-02-08", "contributions": 1,
+         "speakers": 1, "filename": "f2", "pdf_url": None, "house": "Legislative Assembly"},
+        {"activity_type": "Questions without notice and ministers statements",
+         "date": "2021-11-17", "contributions": 16, "speakers": 8,
+         "filename": "f3", "pdf_url": None, "house": "Legislative Assembly"},
+        {"activity_type": "Members statements", "date": "2021-11-18", "contributions": 2,
+         "speakers": 2, "filename": "f4", "pdf_url": None, "house": "Legislative Assembly"},
+    ]
+
+    def test_passage_contains_only_recognised_stages(self):
+        bill = build_bill("A BILL 2021", self.ROWS)
+        assert [s["stage"] for s in bill["stages"]] == ["Second reading", "Royal assent"]
+
+    def test_other_business_is_kept_not_dropped(self):
+        bill = build_bill("A BILL 2021", self.ROWS)
+        names = {s["stage"] for s in bill["other_business"]}
+        assert names == {"Questions without notice and ministers statements",
+                         "Members statements"}
+
+    def test_other_business_ordered_by_date(self):
+        bill = build_bill("A BILL 2021", self.ROWS)
+        dates = [s["first"] for s in bill["other_business"]]
+        assert dates == sorted(dates)
+
+    def test_last_recorded_stage_ignores_other_business(self):
+        """The headline stage must come from the passage, not from a mention in
+        question time that happens to be later."""
+        rows = self.ROWS + [{
+            "activity_type": "Petitions", "date": "2026-01-01", "contributions": 1,
+            "speakers": 1, "filename": "f5", "pdf_url": None, "house": "Legislative Council"}]
+        bill = build_bill("A BILL 2021", rows)
+        assert bill["last_stage"] == "Royal assent"
+        assert bill["last_stage_date"] == "2022-02-08"
+
+    def test_bill_with_only_other_business_has_no_last_stage(self):
+        rows = [self.ROWS[2]]
+        bill = build_bill("A BILL 2021", rows)
+        assert bill["stages"] == []
+        assert bill["last_stage"] is None
+        assert len(bill["other_business"]) == 1

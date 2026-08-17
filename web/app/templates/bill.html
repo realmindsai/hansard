@@ -55,6 +55,32 @@
     {% endfor %}
   </ol>
 
+  {% if bill.other_business %}
+  {#
+    Kept, but not presented as passage. These are sittings where the bill was
+    raised in other business — question time, members statements, petitions.
+    Listing them as stages would mislabel the record; dropping them would hide it.
+  #}
+  <h2 class="vh-h2" style="margin:28px 0 6px">Also raised in</h2>
+  <p class="vh-meta" style="margin-top:0">
+    Business that referred to this bill without being a stage of its passage.
+  </p>
+  <ol class="vh-stage-list">
+    {% for s in bill.other_business %}
+    <li class="vh-stage">
+      <div class="vh-stage__name" style="font-weight:400">{{ s.stage }}</div>
+      <div class="vh-stage__when">{{ s.label }}</div>
+      <div class="vh-stage__days">
+        {% for d in s.days %}
+        {% set safe_section = bill.formal_title | replace('/', '|') | urlencode %}
+        <a class="vh-link" href="/debate/{{ (d.filename or '') | urlencode }}/{{ safe_section }}">{{ d.label }}</a>{% if not loop.last %}<span style="color:var(--vh-rule)"> · </span>{% endif %}
+        {% endfor %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+
   <h2 class="vh-h2" style="margin:28px 0 10px">Members who spoke</h2>
   {#
     Participation only. The page does not characterise anyone as for or against —

@@ -152,14 +152,22 @@ def build_bill(title: str, rows) -> dict | None:
                 "pdf_url": r.get("pdf_url"),
             })
 
-    ordered = order_stages(list(stages.values()))
-    for s in ordered:
+    # Partition: only recognised stages are "passage through the Parliament".
+    # Questions without notice, members statements and petitions are business
+    # that MENTIONED the bill — listing them as stages would mislabel the record,
+    # while dropping them would hide part of it. So they are kept separately.
+    all_stages = order_stages(list(stages.values()))
+    ordered = [x for x in all_stages if x["stage"] in _STAGE_RANK]
+    other = [x for x in all_stages if x["stage"] not in _STAGE_RANK]
+    for s in ordered + other:
         s["days"].sort(key=lambda d: d["date"])
         s["label"] = f"{human_date(s['first'])}" + (
             f" – {human_date(s['last'])}" if s["last"] and s["last"] != s["first"] else ""
         )
 
     year_match = _YEAR.search(title or "")
+    # The headline stage comes from the passage only: a later mention in question
+    # time must not become the bill's "last recorded stage".
     last = ordered[-1] if ordered else {}
 
     return {
@@ -168,6 +176,7 @@ def build_bill(title: str, rows) -> dict | None:
         "formal_title": title,
         "year": int(year_match.group(1)) if year_match else None,
         "stages": ordered,
+        "other_business": other,
         # "Last recorded stage", never a verdict on the bill's fate.
         "last_stage": last.get("stage"),
         "last_stage_date": last.get("last"),
