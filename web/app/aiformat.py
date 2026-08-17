@@ -1,0 +1,267 @@
+"""Shared machine-readable formatter for AI consumers.
+
+Spec: docs/superpowers/specs/2026-08-18-hansard-ai-interface-design.md.
+
+One formatter serves three consumers — ?format=md on the browse routes, the
+MCP tools at /mcp, and the copy-for-AI blocks (hansard-7pk) — so the coverage
+envelope and scope reporting can never diverge between them.
+
+Rules this module enforces:
+  * every output opens with the coverage window and counts, states its own
+    scope ("This block: …"), and carries the verbatim-not-fact caveat;
+  * full text is never truncated mid-speech — any cut is at a passage/turn
+    boundary and stated in the header;
+  * bill output never claims a passage outcome (see web/app/bills.py).
+"""
+from __future__ import annotations
+
+import datetime as _dt
+
+from .display import human_date
+
+SITE = "https://hansard.realmindsai.com.au"
+
+VERBATIM_CAVEAT = ("These are verbatim parliamentary records. "
+                   "A member asserting something does not make it true.")
+
+DEBATE_TURNS_PER_PART = 40
+
+
+def chamber_name(house: str | None) -> str:
+    text = (house or "").lower()
+    if "council" in text:
+        return "Legislative Council"
+    if "assembly" in text:
+        return "Legislative Assembly"
+    return ""
+
+
+def envelope(stats: dict, title: str, scope: str,
+             source_url: str | None = None, notes: tuple[str, ...] = ()) -> str:
+    """The header every machine-readable block starts with."""
+    start, end = stats.get("coverage_start"), stats.get("coverage_end")
+    n = stats.get("speech_count")
+    if start and end:
+        if n:
+            cov = f"Corpus: {n:,} speeches, {human_date(start)} – {human_date(end)}."
+        else:
+            cov = f"Corpus coverage: {human_date(start)} – {human_date(end)}."
+        cov += " Nothing before that window is in this index."
+    else:
+        cov = "Corpus coverage window unavailable."
+    lines = [f"# Victorian Hansard — {title}", "", cov]
+    if stats.get("last_updated"):
+        lines.append(f"Record last updated: {str(stats['last_updated'])[:10]}.")
+    lines.append(f"This block: {scope}.")
+    lines.append(VERBATIM_CAVEAT)
+    lines.extend(notes)
+    if source_url:
+        lines.append(f"Source: {source_url}")
+    return "\n".join(lines)
+
+
+def out_of_coverage_note(stats: dict, query: str) -> str:
+    """First-class 'outside the corpus window' answer — never an empty list."""
+    start = stats.get("coverage_start")
+    end = stats.get("coverage_end")
+    window = (f"{human_date(start)} – {human_date(end)}"
+              if start and end else "the corpus window")
+    start_label = human_date(start) if start else "the window start"
+    return (f"No member matching '{query}' has spoken in the corpus window "
+            f"({window}). A member who left Parliament before {start_label} "
+            "will not appear here; this is not evidence they never spoke.")
+
+
+def speech_block(row: dict, *, full: bool = True) -> str:
+    """One contribution: attribution header, metadata line, body, citation."""
+    name = row.get("display_name") or row.get("speaker") or "Unknown speaker"
+    attrs = ", ".join(x for x in (row.get("party"), row.get("electorate")) if x)
+    head = f"## {name}" + (f" ({attrs})" if attrs else "")
+    meta = " · ".join(x for x in (
+        human_date(row["date"]) if row.get("date") else None,
+        chamber_name(row.get("house")) or None,
+        row.get("section_header"),
+        row.get("activity_type"),
+    ) if x)
+    if full:
+        body = (row.get("text") or "").strip()
+    else:
+        body = (row.get("chunk_text") or row.get("snippet")
+                or row.get("summary") or "").strip()
+    speech_id = row.get("id") if row.get("id") is not None else row.get("speech_id")
+    cite = " · ".join(x for x in (
+        f"speech_id: {speech_id}" if speech_id is not None else None,
+        f"[Official PDF]({row['pdf_url']})" if row.get("pdf_url") else None,
+    ) if x)
+    parts = [head]
+    if meta:
+        parts.append(meta)
+    parts += ["", body]
+    if cite:
+        parts += ["", cite]
+    return "\n".join(parts)
+
+
+def format_speeches(stats: dict, title: str, scope: str, rows: list[dict], *,
+                    full: bool = True, source_url: str | None = None,
+                    notes: tuple[str, ...] = ()) -> str:
+    head = envelope(stats, title, scope, source_url=source_url, notes=notes)
+    blocks = [speech_block(r, full=full) for r in rows]
+    return head + "\n\n" + "\n\n---\n\n".join(blocks) if blocks else head
+
+
+def json_payload(stats: dict, title: str, rows: list[dict]) -> dict:
+    """The ?format=json shape: coverage always travels with the rows."""
+    def _clean(value):
+        if isinstance(value, (_dt.datetime, _dt.date)):
+            return value.isoformat()
+        return value
+    return {
+        "what": title,
+        "coverage": {k: _clean(v) for k, v in stats.items()},
+        "results": [{k: _clean(v) for k, v in r.items()} for r in rows],
+    }
+
+
+def format_search_results(stats: dict, query: str, mode: str,
+                          rows: list[dict], scope: str,
+                          notes: tuple[str, ...] = ()) -> str:
+    title = f"search: {query}"
+    src = f"{SITE}/search"
+    head = envelope(stats, title, f"{scope} ({mode} mode, ranked)",
+                    source_url=src, notes=notes)
+    if not rows:
+        return head + "\n\nNo matching passages. An empty result means the " \
+                      "term was not found in the corpus window — check " \
+                      "corpus_coverage before concluding anything further."
+    blocks = [speech_block(r, full=False) for r in rows]
+    return head + "\n\n" + "\n\n---\n\n".join(blocks)
+
+
+def format_debate(stats: dict, section: str, date: str, turns: list[dict],
+                  part: int = 1, per_part: int = DEBATE_TURNS_PER_PART) -> str:
+    """A whole debate in order. Big debates paginate by WHOLE turns only."""
+    total = len(turns)
+    parts = max(1, -(-total // per_part))
+    part = min(max(1, part), parts)
+    lo, hi = (part - 1) * per_part, min(part * per_part, total)
+    if parts > 1:
+        scope = (f"debate part {part} of {parts} — turns {lo + 1}–{hi} of "
+                 f"{total}, full text (use part= to fetch the rest)")
+    else:
+        scope = f"entire debate, {total} contributions, full text"
+    head = envelope(stats, f"debate: {section} — {human_date(date)}", scope)
+    blocks = [speech_block(t, full=True) for t in turns[lo:hi]]
+    return head + "\n\n" + "\n\n---\n\n".join(blocks) if blocks else head
+
+
+def format_sitting(stats: dict, date: str, debates: list[dict]) -> str:
+    """One sitting day's business — pointers, not full text."""
+    scope = f"sitting-day overview, {len(debates)} debates (no speech text)"
+    note = ("Use get_debate(date, section) — or /debate/… on the website — "
+            "for any debate's full text.",)
+    head = envelope(stats, f"sitting day: {human_date(date)}", scope,
+                    source_url=f"{SITE}/sittings/{date}", notes=note)
+    lines = []
+    for d in debates:
+        bits = " · ".join(x for x in (
+            d.get("section_header"),
+            chamber_name(d.get("house")) or None,
+            f"{d.get('contributions')} contributions" if d.get("contributions") else None,
+            f"{d.get('speakers')} speakers" if d.get("speakers") else None,
+        ) if x)
+        lines.append(f"- {bits}")
+    return head + "\n\n" + "\n".join(lines)
+
+
+def format_bill(stats: dict, bill: dict) -> str:
+    """A bill's recorded lifecycle. Deliberately NEVER claims an outcome —
+    royal assent is recorded for only a minority of bills, so absence of a
+    stage is not evidence of failure (see web/app/bills.py docstring)."""
+    title = bill.get("formal_title") or bill.get("title") or "bill"
+    scope = (f"recorded lifecycle, {bill.get('contributions', 0)} contributions "
+             f"across {human_date(bill.get('first_seen'))} – "
+             f"{human_date(bill.get('last_seen'))}")
+    note = ("This is the recorded debate trail only. It makes no claim about "
+            "the bill's ultimate fate; absence of a later stage is not "
+            "evidence of anything.",)
+    head = envelope(stats, f"bill: {title}", scope,
+                    source_url=f"{SITE}/bills/{bill.get('slug', '')}", notes=note)
+    lines = ["", "## Passage stages recorded"]
+    for s in bill.get("stages", []):
+        lines.append(f"- {s['stage']}: {s.get('label', '')} — "
+                     f"{s.get('contributions', 0)} contributions")
+        for day in s.get("days", []):
+            lines.append(f"    - {day.get('label')}: {day.get('contributions')} "
+                         f"contributions, {day.get('speakers')} speakers")
+    if bill.get("last_stage"):
+        lines.append(f"\nLast recorded stage: {bill['last_stage']} "
+                     f"({human_date(bill.get('last_stage_date'))}).")
+    other = bill.get("other_business") or []
+    if other:
+        lines.append("\n## Also raised in")
+        for s in other:
+            lines.append(f"- {s['stage']}: {s.get('label', '')} — "
+                         f"{s.get('contributions', 0)} contributions")
+    speakers = bill.get("speakers") or []
+    if speakers:
+        lines.append("\n## Members who spoke")
+        for sp in speakers[:25]:
+            party = f" ({sp['party']})" if sp.get("party") else ""
+            lines.append(f"- {sp['name']}{party}: {sp.get('contributions')} "
+                         "contributions")
+    return head + "\n".join(lines)
+
+
+def format_bills_index(stats: dict, bills: list[dict], total: int) -> str:
+    scope = f"{len(bills)} of {total} bills in the corpus"
+    head = envelope(stats, "bills index", scope, source_url=f"{SITE}/bills")
+    lines = []
+    for b in bills:
+        lines.append(f"- {b.get('formal_title')} — slug: {b.get('slug')} — "
+                     f"last recorded stage: {b.get('last_stage') or 'n/a'} "
+                     f"({human_date(b.get('last_seen'))}), "
+                     f"{b.get('contributions')} contributions")
+    return head + "\n\n" + "\n".join(lines)
+
+
+def format_speaker(stats: dict, profile: dict) -> str:
+    """A member's identity, party timeline, and activity profile."""
+    name = profile.get("display_name") or profile.get("name") or "member"
+    scope = (f"member profile, {profile.get('speech_count', 0)} speeches "
+             f"{human_date(profile.get('first_seen'))} – "
+             f"{human_date(profile.get('last_seen'))}")
+    head = envelope(stats, f"member: {name}", scope,
+                    source_url=f"{SITE}/speaker/{profile.get('name', '')}")
+    lines = [""]
+    ident = " · ".join(x for x in (
+        profile.get("party"), profile.get("electorate"),
+        ", ".join(profile.get("houses") or []) or None,
+    ) if x)
+    if ident:
+        lines.append(ident)
+    parties = profile.get("parties") or []
+    if parties:
+        lines.append("\n## Party record")
+        for p in parties:
+            lines.append(f"- {p['party']}: {human_date(p.get('first_seen'))} – "
+                         f"{human_date(p.get('last_seen'))} "
+                         f"({p.get('speech_count')} speeches)")
+    activity = profile.get("activity") or []
+    if activity:
+        lines.append("\n## Activity by type")
+        for a in activity:
+            lines.append(f"- {a['activity_type'] or 'Unclassified'}: {a['n']}")
+    tops = profile.get("top_sections") or []
+    if tops:
+        lines.append("\n## Most-active debates/sections")
+        for t in tops:
+            lines.append(f"- {t['section_header']}: {t['n']} contributions")
+    recent = profile.get("recent") or []
+    if recent:
+        lines.append("\n## Recent speeches")
+        for r in recent:
+            summary = f" — {r['summary']}" if r.get("summary") else ""
+            lines.append(f"- {human_date(r.get('date'))}: {r.get('section_header')}"
+                         f"{summary} (speech_id: {r['id']})")
+    return head + "\n".join(lines)
