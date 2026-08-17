@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     llm_model: str = "qwen3:4b"
     rag_rate_limit_seconds: float = 5.0
     debug: bool = False
+    slack_webhook_url: str = ""  # empty = alerting disabled
 
     model_config = {"env_file": "web/.env", "env_prefix": "HANSARD_"}
 

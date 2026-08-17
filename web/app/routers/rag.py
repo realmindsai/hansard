@@ -7,10 +7,46 @@ from ..db import get_conn
 from ..config import settings
 from ..rate_limit import allow
 from ..templates_config import templates
+import httpx
 import llm
 import json
+import logging
 
 router = APIRouter()
+
+logger = logging.getLogger("hansard.rag")
+
+# Shown to the user in place of provider internals. Must contain no markup —
+# it is JSON-encoded and inserted via the same path as normal answer tokens.
+FRIENDLY_ERROR = (
+    "The answer service is temporarily unavailable — search still works. "
+    "We've been notified and are looking into it."
+)
+
+
+def _notify_slack(exc: Exception, q: str) -> None:
+    """Best-effort ops alert. Never raises; skipped when no webhook is set."""
+    url = settings.slack_webhook_url
+    if not url:
+        return
+    try:
+        httpx.post(
+            url,
+            json={
+                "text": (
+                    f":rotating_light: hansard /ask failed\n"
+                    f"query: {q!r}\n```{type(exc).__name__}: {exc}```"
+                )
+            },
+            timeout=5.0,
+        )
+    except Exception:
+        logger.exception("Slack notification failed")
+
+
+def _friendly_error_stream():
+    yield f"data: {json.dumps(FRIENDLY_ERROR)}\n\n"
+    yield "data: [DONE]\n\n"
 
 
 
@@ -28,8 +64,15 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
     if not allow(ip, settings.rag_rate_limit_seconds):
         return HTMLResponse("<p>Rate limited — please wait a few seconds.</p>", status_code=429)
 
-    with get_conn() as conn:
-        chunks = hybrid_search(conn, q, speaker=speaker.strip() or None, limit=10)
+    try:
+        with get_conn() as conn:
+            chunks = hybrid_search(conn, q, speaker=speaker.strip() or None, limit=10)
+    except Exception as e:
+        # Embed endpoint or DB failure — without this, the user gets a raw 500
+        # and nobody is told.
+        logger.exception("search failed during /ask for query %r", q)
+        _notify_slack(e, q)
+        return StreamingResponse(_friendly_error_stream(), media_type="text/event-stream")
 
     if not chunks:
         def no_results():
@@ -141,7 +184,13 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
             yield "data: __SECTION_BREAK__\n\n"
             yield f"data: {json.dumps(citations_html)}\n\n"
         except Exception as e:
-            yield f"data: <p>Error: {escape(str(e))}</p>\n\n"
+            # Provider internals must not reach the page (they used to be
+            # dumped raw here, double-escaped by the client). Log + alert,
+            # then emit a JSON-encoded message so the client renders it
+            # through the normal token path.
+            logger.exception("LLM stream failed during /ask for query %r", q)
+            _notify_slack(e, q)
+            yield f"data: {json.dumps(FRIENDLY_ERROR)}\n\n"
         finally:
             yield "data: [DONE]\n\n"
 
