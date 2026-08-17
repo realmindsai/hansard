@@ -26,6 +26,7 @@ dependencies = [
     "beautifulsoup4>=4.14.3",
     "anthropic>=0.97.0",
     "llm-anthropic>=0.25.1",
+    "mcp>=1.9,<2",
 ]
 
 [project.scripts]

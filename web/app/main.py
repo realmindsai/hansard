@@ -15,7 +15,13 @@ async def lifespan(app: FastAPI):
         _db_ok = True
     except Exception as e:
         print(f"WARNING: DB unavailable at startup: {e}", flush=True)
-    yield
+    # A mounted MCP sub-app's own lifespan never runs, so the host lifespan
+    # must run the session manager (see docs/superpowers/specs/2026-08-18-
+    # hansard-ai-interface-design.md). The mount at the bottom of this module
+    # happens at import time, which is what makes session_manager exist here.
+    from web.app.mcp_server import mcp as hansard_mcp
+    async with hansard_mcp.session_manager.run():
+        yield
 
 # Docs disabled: this is a public read-only site; no need to expose the route
 # and parameter inventory via /docs, /redoc, or /openapi.json.
@@ -276,3 +282,28 @@ def sitting_day(request: Request, sitting_date: str, format: str = ""):
         "compact_header": True,
     })
 
+
+
+# --- MCP server (AI-native interface, bead hansard-a7e) ----------------------
+# Mounted last so every route above wins first; the sub-app answers /mcp.
+# Stateless streamable HTTP, retrieval-only tools — see web/app/mcp_server.py.
+from web.app import rate_limit as _rate_limit
+from web.app.mcp_server import mcp as _hansard_mcp
+
+
+@app.middleware("http")
+async def _mcp_rate_limit(request: Request, call_next):
+    """Open endpoint, but not a free-for-all: one MCP request/sec per IP."""
+    if request.url.path.startswith("/mcp"):
+        ip = request.client.host if request.client else "unknown"
+        if not _rate_limit.allow(f"mcp:{ip}", 1.0):
+            return JSONResponse(
+                {"error": "rate_limited",
+                 "detail": "One request per second per client — retry shortly."},
+                status_code=429)
+    return await call_next(request)
+
+
+# streamable_http_app() must be called at import time: it lazily creates the
+# session manager that the lifespan above runs.
+app.mount("/", _hansard_mcp.streamable_http_app())
