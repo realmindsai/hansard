@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}About this data — Victorian Hansard{% endblock %}
+{% block content %}
+{% set c = corpus() %}
+<div class="vh-container" style="padding-top:24px;max-width:760px">
+
+  <div class="vh-eyebrow" style="color:var(--vh-ink)">About this data</div>
+  <h1 class="vh-display" style="margin:6px 0 18px">What this is, and what it isn't</h1>
+
+  <p class="vh-lede">
+    This site indexes the verbatim record of the Parliament of Victoria so it can
+    be searched by meaning as well as by keyword. It is an independent project.
+    It is <b>not</b> an official publication of the Parliament, and where this
+    site and the official record differ, the official record is correct.
+  </p>
+
+  <h2 class="vh-h2" style="margin-top:32px">Coverage</h2>
+  <p>{{ coverage_sentence() }}</p>
+  <table class="vh-members-table" style="margin-top:12px">
+    <tbody>
+      <tr><td>Speeches indexed</td><td style="text-align:right">{{ c.speech_count | thousands }}</td></tr>
+      <tr><td>Sitting days</td><td style="text-align:right">{{ c.sitting_days | thousands }}</td></tr>
+      <tr><td>Members who spoke</td><td style="text-align:right">{{ c.member_count | thousands }}</td></tr>
+      <tr><td>Earliest speech</td><td style="text-align:right">{{ c.coverage_start | human_date }}</td></tr>
+      <tr><td>Most recent speech</td><td style="text-align:right">{{ c.coverage_end | human_date }}</td></tr>
+      <tr>
+        <td>Record last updated</td>
+        <td style="text-align:right">{{ c.last_updated | human_date }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top:14px">
+    The coverage window is not a stylistic choice. The Parliament's own Hansard
+    search index only returns results from December 2018 onward, and this corpus
+    is built from that search API. Debates before then exist in the Parliament's
+    PDF archive but are not part of this index, so a search here cannot find
+    them. If a claim depends on older material, go to the official archive.
+  </p>
+
+  <h2 class="vh-h2" style="margin-top:32px">How it is built</h2>
+  <p>
+    Speeches are taken directly from the Parliament's Hansard search API — the
+    same source that powers the official search — rather than by running OCR over
+    published PDFs. That matters for fidelity: text is not re-recognised, so
+    words are not silently corrupted. Each speech keeps its original speaker
+    string, date, chamber, and debate title exactly as the record gives them.
+  </p>
+  <p>
+    Each speech is then split into passages and embedded so the site can retrieve
+    on meaning rather than exact wording. Keyword search runs over the same text
+    using Postgres full-text search, and the two are combined.
+  </p>
+
+  <h2 class="vh-h2" style="margin-top:32px">Verifying a passage</h2>
+  <p>
+    Every speech links to the Parliament's own PDF for that sitting day, marked
+    <span class="vh-mono">Official PDF ↗</span>. That link goes to
+    parliament.vic.gov.au, not to a copy held here. If you are citing something,
+    cite that. Treat anything on this site as a finding aid that points you at the
+    record, not as the record itself.
+  </p>
+
+  <h2 class="vh-h2" style="margin-top:32px">How the AI answers work, and how they fail</h2>
+  <p>
+    “Ask the record” retrieves passages relevant to your question and asks a
+    language model to answer <i>using only those passages</i>, citing each one.
+    The cited excerpts are the trustworthy part: they are verbatim from the
+    record. The prose around them is generated, and you should read it as a
+    summary written by a machine that has read only what it retrieved.
+  </p>
+  <p>Specifically, it can be wrong in these ways:</p>
+  <ul>
+    <li>
+      <b>It can miss things.</b> The answer reflects the handful of passages
+      retrieved, not everything Parliament has said. Absence of a point in an
+      answer is not evidence that it was never raised.
+    </li>
+    <li>
+      <b>It can mislead by compression.</b> Summarising an argument can drop the
+      qualification that made it accurate.
+    </li>
+    <li>
+      <b>It reports positions, not facts.</b> A member asserting something in the
+      chamber does not make it true. The record is a faithful account of what was
+      said, including things that were wrong.
+    </li>
+    <li>
+      <b>It has no view on who was right.</b> Retrieval favours relevance, not
+      balance, so an answer may lean on one side of a debate.
+    </li>
+  </ul>
+  <p>
+    Always open the cited speech before relying on a claim. If an answer and the
+    excerpt beneath it disagree, the excerpt is what the record says.
+  </p>
+
+  <h2 class="vh-h2" style="margin-top:32px">Known data-quality issues</h2>
+  <ul>
+    <li>
+      Members are identified by the name string in the record. Spelling variants
+      of one person — differing apostrophes, a party appended to the name, a
+      short first name in one sitting and the full form in another — are merged
+      onto a single identity, and party is recorded as a timeline so a member who
+      changed party keeps that history. Merging is deliberately conservative, so
+      some duplicates may remain rather than risk collapsing two real people.
+    </li>
+    <li>
+      Party is recorded as the record reports it at the time of each speech. A
+      handful of parties appear under more than one abbreviation in the source;
+      those are normalised only where the same member demonstrably used both.
+    </li>
+    <li>
+      Bill and debate titles are stored exactly as Hansard publishes them, in
+      capitals. They are re-cased for display only.
+    </li>
+    <li>
+      Dates come from the sitting day, not the moment a speech was given.
+    </li>
+  </ul>
+
+  <h2 class="vh-h2" style="margin-top:32px">Update cadence</h2>
+  <p>
+    New sittings are picked up automatically after they are published to the
+    Parliament's search index. The “record last updated” figure above is read from
+    the data itself rather than being a promise in prose — if it looks stale, it
+    is stale, and the corpus genuinely has not advanced since then.
+  </p>
+
+  <p style="margin-top:32px">
+    <a href="https://www.parliament.vic.gov.au" class="vh-link">Parliament of Victoria ↗</a>
+    &nbsp;·&nbsp;
+    <a href="https://hansard.parliament.vic.gov.au" class="vh-link">Official Hansard search ↗</a>
+  </p>
+
+</div>
+{% endblock %}

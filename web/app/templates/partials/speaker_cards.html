@@ -1,10 +1,33 @@
+{#
+  Members table (hansard-ws5). Changes from the version that dumped ~200 rows:
+    * bounded to `shown` rows with an explicit "show all" control
+    * leads with speeches per sitting day, because raw totals rank longevity and
+      speaking-heavy offices rather than how active a member was
+    * headers are sort links driven by the same htmx target as the filters
+    * the Activity sparkline now renders — it was keyed on raw lower(speaker) and
+      never matched the speakers table, so the column was empty for everyone
+  Names come from display_name, preserved verbatim from the record; the old
+  `| title` filter produced "Bev Mcarthur" from a source that said "McArthur".
+#}
+{% macro sort_link(label, key, current, align='left') %}
+  <th style="text-align:{{ align }}">
+    <a class="vh-sort {% if current == key %}vh-sort--active{% endif %}"
+       href="#"
+       hx-get="/speakers?sort={{ key }}"
+       hx-target="#speaker-grid" hx-swap="innerHTML"
+       hx-include="#member-controls"
+       {% if current == key %}aria-sort="descending"{% endif %}>{{ label }}{% if current == key %} ↓{% endif %}</a>
+  </th>
+{% endmacro %}
+
 <table class="vh-members-table">
   <thead>
     <tr>
-      <th>Name</th>
+      {{ sort_link('Name', 'name', sort) }}
       <th>Party</th>
-      <th>Active</th>
-      <th style="text-align:right">Speeches</th>
+      {{ sort_link('Active', 'recent', sort) }}
+      {{ sort_link('Per sitting day', 'rate', sort, 'right') }}
+      {{ sort_link('Total', 'total', sort, 'right') }}
       <th>Activity</th>
     </tr>
   </thead>
@@ -16,7 +39,13 @@
     <td class="vh-mono" style="font-size:11px">
       {{ (s.first_seen or '?')[:4] }}–{{ (s.last_seen or '?')[:4] }}
     </td>
-    <td style="text-align:right;font-family:var(--vh-mono);font-size:12px">{{ s.speech_count }}</td>
+    <td style="text-align:right;font-family:var(--vh-mono);font-size:12px">
+      {% if s.speeches_per_sitting_day %}{{ '%.1f' | format(s.speeches_per_sitting_day) }}{% else %}—{% endif %}
+    </td>
+    <td style="text-align:right;font-family:var(--vh-mono);font-size:12px;color:var(--vh-mute)">
+      {{ s.speech_count }}
+      {% if s.sitting_days %}<span style="font-size:10px"> / {{ s.sitting_days }}d</span>{% endif %}
+    </td>
     <td>
       {% if s.sparkline %}
       {% set max_n = s.sparkline | map(attribute=1) | max %}
@@ -26,7 +55,8 @@
         {% set y = 16 - (n / max_n * 14) | int %}
         {% set _ = pts.append(x ~ ',' ~ y) %}
       {% endfor %}
-      <svg width="{{ s.sparkline | length * 5 }}" height="16" style="vertical-align:middle">
+      <svg width="{{ s.sparkline | length * 5 }}" height="16" style="vertical-align:middle"
+           role="img" aria-label="speeches per year">
         <polyline points="{{ pts | join(' ') }}"
                   fill="none" stroke="var(--vh-council)" stroke-width="1.5"/>
       </svg>
@@ -34,7 +64,23 @@
     </td>
   </tr>
   {% else %}
-  <tr><td colspan="5" class="vh-meta">No members found.</td></tr>
+  <tr><td colspan="6" class="vh-meta">No members match these filters.</td></tr>
   {% endfor %}
   </tbody>
 </table>
+
+{# Show-all control. Only offered when there is more to see. #}
+{% if total_matching and speakers|length < total_matching %}
+<div style="padding:12px 0;font-family:var(--vh-sans);font-size:12px">
+  <span style="color:var(--vh-mute)">
+    Showing {{ speakers|length }} of {{ total_matching }} members
+  </span>
+  <a class="vh-link" style="margin-left:10px" href="#"
+     hx-get="/speakers?all=1" hx-target="#speaker-grid" hx-swap="innerHTML"
+     hx-include="#member-controls">Show all {{ total_matching }} →</a>
+</div>
+{% elif total_matching %}
+<div style="padding:12px 0;font-family:var(--vh-sans);font-size:12px;color:var(--vh-mute)">
+  Showing all {{ total_matching }} members
+</div>
+{% endif %}

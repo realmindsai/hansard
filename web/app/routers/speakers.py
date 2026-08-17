@@ -6,15 +6,38 @@ from ..db import get_conn
 from ..templates_config import templates
 from ..constants import ERAS
 from hansard.names import canonical_key
+from ..feed import build_debate_cards
 import psycopg2.extras
 
 router = APIRouter()
 
 
+# Default view is bounded — the page previously rendered every member as one
+# ~200-row wall (hansard-ws5).
+DEFAULT_MEMBER_LIMIT = 20
+
+# Whitelisted sort expressions. Never interpolate a user-supplied sort key.
+_SORTS = {
+    "rate": "speeches_per_sitting_day DESC NULLS LAST, speech_count DESC",
+    "total": "speech_count DESC",
+    "name": "coalesce(display_name, name) ASC",
+    "recent": "last_seen DESC NULLS LAST",
+}
+DEFAULT_SORT = "rate"
+
+
 def _fetch_speakers(q: str = "", era: list[str] | None = None,
-                    party: list[str] | None = None, limit: int = 200) -> list[dict]:
+                    party: list[str] | None = None,
+                    limit: int = DEFAULT_MEMBER_LIMIT,
+                    sort: str = DEFAULT_SORT) -> tuple[list[dict], int, str]:
+    """Return (rows, total_matching, sort_key).
+
+    total_matching is the count BEFORE the limit, so the UI can say "showing 20
+    of 193" and offer to show the rest.
+    """
     era = era or []
     party = party or []
+    sort = sort if sort in _SORTS else DEFAULT_SORT
     where_parts = []
     params: list = []
 
@@ -43,15 +66,19 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
         params.append(party)
 
     where = "WHERE " + " AND ".join(where_parts) if where_parts else ""
+    count_params = list(params)
     params.append(limit)
 
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(f"SELECT count(*) AS n FROM speakers {where}", count_params)
+            total_matching = cur.fetchone()["n"]
+
             cur.execute(f"""
                 SELECT name, display_name, first_seen, last_seen, speech_count, party,
                        sitting_days, speeches_per_sitting_day
                 FROM speakers {where}
-                ORDER BY speeches_per_sitting_day DESC NULLS LAST, speech_count DESC
+                ORDER BY {_SORTS[sort]}
                 LIMIT %s
             """, params)
             speakers = [dict(r) for r in cur.fetchall()]
@@ -83,11 +110,14 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
         by_year = sparklines.get(s["name"], {})
         s["sparkline"] = sorted(by_year.items())
 
-    return speakers
+    return speakers, total_matching, sort
 
 
-def _fetch_featured(limit: int = 3, since: str = "all") -> list[dict]:
-    """Top N speeches from the most-recent date in the window, ordered by text length DESC."""
+def _fetch_featured(limit: int = 6, since: str = "all") -> list[dict]:
+    """Debate cards for the most-recent sitting day in the window.
+
+    Returns one card per debate, busiest first — not one per speech.
+    """
     VALID_SINCE = {"all", "week", "last_week", "year"}
     if since not in VALID_SINCE:
         since = "all"
@@ -111,9 +141,14 @@ def _fetch_featured(limit: int = 3, since: str = "all") -> list[dict]:
 
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # Fetch the whole latest sitting day, then group into one card per
+            # debate in Python (see web/app/feed.py). Selecting the top-N
+            # speeches directly is what produced duplicate cards for the same
+            # speaker + bill + date.
             cur.execute(f"""
-                SELECT s.id, s.speaker, s.text, s.date, s.section_header,
-                       s.page_header, s.filename, s.page_no, s.label,
+                SELECT s.id, s.speaker, s.speaker_key, s.text, s.date,
+                       s.section_header, s.debate_title, s.page_header,
+                       s.filename, s.page_no, s.label, s.pdf_url,
                        sp.party, sp.electorate, s.summary, s.representative_quote
                 FROM speeches s
                 LEFT JOIN speakers sp ON s.speaker_key = sp.name
@@ -125,18 +160,20 @@ def _fetch_featured(limit: int = 3, since: str = "all") -> list[dict]:
                   AND s.speaker IS NOT NULL
                   AND LENGTH(s.text) > 200
                   {since_clause_outer}
-                ORDER BY LENGTH(s.text) DESC
-                LIMIT %s
-            """, [limit])
-            return [dict(r) for r in cur.fetchall()]
+            """)
+            rows = [dict(r) for r in cur.fetchall()]
+
+    return build_debate_cards(rows, limit=limit)
 
 
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request, since: str = Query(default="all")):
-    speakers = _fetch_speakers()
+    speakers, total_matching, sort = _fetch_speakers()
     featured = _fetch_featured(since=since)
     return templates.TemplateResponse(request, "home.html", context={
         "speakers": speakers,
+        "total_matching": total_matching,
+        "sort": sort,
         "featured": featured,
         "since": since,
         "current_year": date.today().year,
@@ -151,11 +188,17 @@ def speakers_partial(
     q: str = Query(default=""),
     era: List[str] = Query(default=[]),
     party: List[str] = Query(default=[]),
+    sort: str = Query(default=DEFAULT_SORT),
+    all: int = Query(default=0),
 ):
-    speakers = _fetch_speakers(q, era=era, party=party)
+    # `all=1` is the "show all" affordance; otherwise stay bounded.
+    limit = 1000 if all else DEFAULT_MEMBER_LIMIT
+    speakers, total_matching, sort = _fetch_speakers(q, era=era, party=party,
+                                                    limit=limit, sort=sort)
     return templates.TemplateResponse(
         request, "partials/speaker_cards.html",
-        context={"speakers": speakers, "compact_header": True, "active_nav": "members"}
+        context={"speakers": speakers, "total_matching": total_matching, "sort": sort,
+                 "compact_header": True, "active_nav": "members"}
     )
 
 

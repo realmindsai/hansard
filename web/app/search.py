@@ -112,6 +112,7 @@ def hybrid_search(
                 sp2.party,
                 sp2.electorate,
                 s.page_header,
+                s.pdf_url,
                 ts_headline(
                     fts.chunk_text,
                     plainto_tsquery('english', %(query)s),
@@ -167,6 +168,7 @@ def hybrid_search(
                 sp2.party,
                 sp2.electorate,
                 s.page_header,
+                s.pdf_url,
                 NULL AS snippet
             FROM rrf
             LEFT JOIN speeches s ON s.id = rrf.speech_id

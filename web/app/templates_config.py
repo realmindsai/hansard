@@ -29,5 +29,40 @@ def _safe_snippet(snippet: str) -> Markup:
     return Markup(escaped)
 
 
+def _thousands(value) -> str:
+    """Group a count with thousands separators; em dash when unknown."""
+    if value is None:
+        return "—"
+    try:
+        return f"{int(value):,}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
 templates.env.filters["mark_terms"] = _mark_terms
 templates.env.filters["safe_snippet"] = _safe_snippet
+
+# Display helpers (see web/app/display.py for why these are render-time only).
+from .display import human_date, sentence_case_title, is_procedural, pick_quote  # noqa: E402
+
+templates.env.filters["human_date"] = human_date
+templates.env.filters["bill_title"] = sentence_case_title
+templates.env.filters["thousands"] = _thousands
+templates.env.tests["procedural"] = is_procedural
+templates.env.globals["pick_quote"] = pick_quote
+
+# Corpus-wide numbers are exposed as globals so the masthead in base.html does
+# not depend on every route remembering to pass them. Imported lazily inside the
+# callables to avoid a circular import via db -> config.
+def _corpus_stats():
+    from .corpus import corpus_stats
+    return corpus_stats()
+
+
+def _coverage_sentence():
+    from .corpus import coverage_sentence
+    return coverage_sentence()
+
+
+templates.env.globals["corpus"] = _corpus_stats
+templates.env.globals["coverage_sentence"] = _coverage_sentence

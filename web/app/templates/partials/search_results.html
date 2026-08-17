@@ -21,7 +21,12 @@
     {% set section = meta.get("section_header", "") %}
     {% if fname and section %}
     {% set safe_section = section | replace("/", "|") | urlencode %}
-    <a href="/debate/{{ fname|urlencode }}/{{ safe_section }}" class="vh-link vh-meta" style="margin-left:auto">Full speech &#8594;</a>
+    <span style="margin-left:auto;display:inline-flex;gap:10px">
+      <a href="/debate/{{ fname|urlencode }}/{{ safe_section }}" class="vh-link vh-meta">Full speech &#8594;</a>
+      {# Provenance: Parliament's own PDF, so a passage can be verified against
+         the official record rather than taken on trust (hansard-bzq). #}
+      {% if r.pdf_url %}<a href="{{ r.pdf_url }}" class="vh-link vh-meta" target="_blank" rel="noopener">Official PDF &#8599;</a>{% endif %}
+    </span>
     {% endif %}
   </div>
   <p class="vh-result__snippet">

@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, HTMLResponse
 from contextlib import asynccontextmanager
@@ -41,6 +41,20 @@ app.include_router(search_router.router)
 
 from web.app.routers import rag as rag_router
 app.include_router(rag_router.router)
+
+@app.get("/about-data", response_class=HTMLResponse)
+def about_data(request: Request):
+    """Provenance and limitations page (hansard-bzq).
+
+    Numbers come from web/app/corpus.py so this page cannot drift from the
+    masthead, and the AI-grounding section states plainly where answers fail.
+    """
+    from web.app.templates_config import templates
+    return templates.TemplateResponse(
+        request, "about_data.html",
+        context={"active_nav": "about", "compact_header": True},
+    )
+
 
 @app.get("/health")
 def health():

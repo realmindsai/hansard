@@ -14,8 +14,35 @@
              style="flex:1;padding:14px 18px;border:1px solid var(--vh-ink);border-radius:4px;font-family:var(--vh-serif);font-size:19px;color:var(--vh-ink);background:var(--vh-card);outline:none">
       <button type="submit" class="vh-btn vh-btn--council">Ask</button>
     </div>
-    <p class="vh-meta" style="margin-top:10px">Searches the Victorian Hansard record from 2018 &middot; grounded in the verbatim record only</p>
+    <p class="vh-meta" style="margin-top:10px">{{ coverage_sentence() }}</p>
+
+    {# Clickable examples so the feature explains itself (hansard-ux0). #}
+    <div style="margin-top:16px">
+      <div class="vh-eyebrow" style="font-size:11px;margin-bottom:6px">Try</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap" class="vh-ask-lead">
+        {% for example in [
+             "What has been said about ambulance response times?",
+             "How has Parliament debated renewable energy targets?",
+             "What are the arguments for and against gambling reform?"
+           ] %}
+        <a class="vh-chip" style="text-decoration:none" href="/ask?q={{ example | urlencode }}">{{ example }}</a>
+        {% endfor %}
+      </div>
+    </div>
   </form>
+
+  {# Limits stated up front rather than buried (hansard-bzq). #}
+  <div style="margin-top:28px;padding:16px;border:1px solid var(--vh-rule);border-radius:6px;background:var(--vh-card)">
+    <div class="vh-eyebrow" style="font-size:11px;margin-bottom:8px">How these answers work</div>
+    <p class="vh-small" style="margin:0">
+      Relevant passages are retrieved from the record, and a language model answers
+      using only those passages, citing each one. <b>The cited excerpts are the
+      authoritative part</b> — they are verbatim Hansard. The prose around them is
+      generated, can miss relevant material, and reports what members said rather
+      than what is true. Open the cited speech before relying on a claim.
+      <a href="/about-data" class="vh-link">More on limitations →</a>
+    </p>
+  </div>
 
   {% else %}
   <h1 class="vh-display" style="font-size:40px;font-style:italic;margin:0 0 8px">{{ q }}</h1>
@@ -24,7 +51,7 @@
     <span style="color:var(--vh-rule)">·</span>
     <span id="source-count">—</span> sources reviewed
     <span style="color:var(--vh-rule)">·</span>
-    grounded in verbatim record only
+    <a href="/about-data" class="vh-link">how this works &amp; limits</a>
   </div>
 
   <div class="vh-ask-answer" id="answer-block">

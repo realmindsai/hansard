@@ -16,10 +16,14 @@
   <header class="vh-masthead">
     <div class="vh-container">
       <div class="vh-masthead__top">
+        {# One number, derived from the data, with its scope in the label. The old
+           masthead paired a hardcoded "94,000+ speeches" and "Est. 1856 /
+           170 years of record" with a corpus that starts in Dec 2018. #}
+        {% set _c = corpus() %}
         <div style="display:flex;gap:16px;align-items:center">
-          <span>Est. 1856</span>
+          <span>{{ _c.speech_count | thousands }} speeches</span>
           <span style="color:var(--vh-rule)">|</span>
-          <span>{{ speech_count|default("94,000+")|string }} speeches indexed</span>
+          <span>{{ _c.coverage_start | human_date }} – {{ _c.coverage_end | human_date }}</span>
         </div>
         <div style="display:flex;gap:18px;align-items:center">
           {% if sitting_now %}<span><span class="vh-live-dot"></span>House sitting <b>now</b></span>{% endif %}
@@ -34,8 +38,8 @@
           {% if not compact_header %}<div class="vh-masthead__tagline">what was said. who said it. when. why it mattered.</div>{% endif %}
         </div>
         <div class="vh-masthead__meta" style="text-align:right">
-          <div>{{ speaker_count|default(663) }} members</div>
-          <div>170 years of record</div>
+          <div>{{ _c.member_count | thousands }} members who spoke</div>
+          <div>{{ _c.sitting_days | thousands }} sitting days</div>
         </div>
       </div>
       <hr style="border:0;border-top:1px solid var(--vh-ink);margin:0">
@@ -56,8 +60,10 @@
       </div>
       <a href="/search" class="vh-nav__search-pill">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <span>Search {{ speech_count|default("94,000+") }} speeches…</span>
-        <kbd>⌘K</kbd>
+        <span>Search {{ _c.speech_count | thousands }} speeches…</span>
+        {# Platform-correct hint: the bare ⌘K read as Mac-only. Set from the
+           client because the server cannot know the user's keyboard. #}
+        <kbd data-shortcut-hint>Ctrl K</kbd>
       </a>
     </div>
   </nav>
@@ -75,22 +81,36 @@
         </div>
         <div>
           <div class="vh-footer__col-title">Browse</div>
-          <a href="/" class="vh-footer__link">Today in Parliament</a>
+          <a href="/" class="vh-footer__link">Today</a>
           <a href="/speakers" class="vh-footer__link">Members</a>
-          <a href="/search" class="vh-footer__link">Search debates</a>
+          <a href="/search" class="vh-footer__link">Search</a>
         </div>
+        {# One label per destination. /search previously appeared as "Search" in
+           the nav, "Search debates" here, and "Semantic search" again below. #}
         <div>
           <div class="vh-footer__col-title">Tools</div>
-          <a href="/ask" class="vh-footer__link">Ask the record</a>
-          <a href="/search" class="vh-footer__link">Semantic search</a>
+          <a href="/ask" class="vh-footer__link">Ask</a>
+          <a href="/sittings" class="vh-footer__link">Sittings</a>
         </div>
         <div>
           <div class="vh-footer__col-title">About</div>
+          <a href="/about-data" class="vh-footer__link">About this data</a>
           <a href="https://www.parliament.vic.gov.au" class="vh-footer__link">Parliament of Victoria</a>
         </div>
       </div>
     </div>
   </footer>
 
+  <script>
+    // The masthead shortcut hint is rendered as "Ctrl K" server-side; swap in the
+    // Command glyph only for Apple keyboards so the hint is never wrong.
+    (function () {
+      var isApple = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+      if (!isApple) return;
+      document.querySelectorAll('[data-shortcut-hint]').forEach(function (el) {
+        el.textContent = '\u2318K';
+      });
+    })();
+  </script>
 </body>
 </html>

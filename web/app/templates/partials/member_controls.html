@@ -1,0 +1,57 @@
+{#
+  Member filter controls. Extracted from home.html so the members page and the
+  homepage share one definition.
+
+  hansard-ws5: the era and party chips previously gave no feedback that they were
+  applied — they are now real checkboxes with a visible checked state, and the
+  count label next to the heading is swapped by the same htmx request so the
+  reader can see how many rows the filter matched.
+#}
+<div id="member-controls"
+     style="display:flex;gap:16px;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap">
+  <input type="search" name="q"
+    style="padding:8px 12px;border:1px solid var(--vh-rule);border-radius:4px;font-family:var(--vh-serif);font-size:15px;background:var(--vh-card);outline:none;min-width:200px"
+    placeholder="Filter members…"
+    hx-get="/speakers"
+    hx-trigger="input changed delay:200ms"
+    hx-target="#speaker-grid"
+    hx-swap="innerHTML"
+    hx-include="#member-controls">
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    {% for label, value in [('Andrews era', 'andrews'), ('Allan era', 'allan'), ('Bracks era', 'bracks')] %}
+    <label class="vh-filter-chip">
+      <input type="checkbox" name="era" value="{{ value }}"
+             hx-get="/speakers" hx-trigger="change"
+             hx-target="#speaker-grid" hx-swap="innerHTML"
+             hx-include="#member-controls">
+      {{ label }}
+    </label>
+    {% endfor %}
+    {% for label, value in [('ALP', 'ALP'), ('Liberal', 'LIB'), ('Greens', 'GRN'), ('IND', 'IND')] %}
+    <label class="vh-filter-chip">
+      <input type="checkbox" name="party" value="{{ value }}"
+             hx-get="/speakers" hx-trigger="change"
+             hx-target="#speaker-grid" hx-swap="innerHTML"
+             hx-include="#member-controls">
+      {{ label }}
+    </label>
+    {% endfor %}
+  </div>
+
+  {# Sort control: the table was previously sorted only by raw speech count,
+     which ranks longevity rather than activity. #}
+  <label class="vh-filter-chip" style="border:0;padding-left:0">
+    <span style="color:var(--vh-mute)">Sort</span>
+    <select name="sort"
+            hx-get="/speakers" hx-trigger="change"
+            hx-target="#speaker-grid" hx-swap="innerHTML"
+            hx-include="#member-controls"
+            style="font-family:var(--vh-sans);font-size:12px;padding:4px 6px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card)">
+      <option value="rate">Speeches per sitting day</option>
+      <option value="total">Total speeches</option>
+      <option value="name">Name</option>
+      <option value="recent">Most recently seen</option>
+    </select>
+  </label>
+</div>

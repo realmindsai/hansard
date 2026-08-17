@@ -457,3 +457,56 @@ body {
   background: var(--vh-stone);
   font-weight: inherit;
 }
+
+/* -------- Member filter chips & sortable table headers (hansard-ws5, hansard-rvs)
+   The era/party filters previously gave no indication of being applied, and the
+   table header was inert text sorted only by raw speech count. -------- */
+.vh-filter-chip {
+  font-family: var(--vh-sans);
+  font-size: 12px;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid var(--vh-rule);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* :has() lets the label reflect its own checkbox without any JS. */
+.vh-filter-chip:has(input:checked) {
+  background: var(--vh-ink);
+  border-color: var(--vh-ink);
+  color: var(--vh-white);
+}
+.vh-filter-chip:has(input:focus-visible) {
+  outline: 2px solid var(--vh-council);
+  outline-offset: 2px;
+}
+
+.vh-sort {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dotted var(--vh-rule);
+  cursor: pointer;
+}
+.vh-sort:hover { border-bottom-color: var(--vh-ink); }
+.vh-sort--active {
+  color: var(--vh-ink);
+  font-weight: 600;
+  border-bottom: 1px solid var(--vh-ink);
+}
+
+/* Ask panel promoted above the feed (hansard-ux0). */
+.vh-ask-lead .vh-chip {
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.vh-ask-lead .vh-chip:hover {
+  background: var(--vh-ink);
+  color: var(--vh-white);
+  border-color: var(--vh-ink);
+}
