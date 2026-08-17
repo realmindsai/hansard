@@ -7,6 +7,8 @@
 // Delegated from document, so buttons swapped in by htmx work without rebinding.
 (function () {
   var RESET_MS = 2600;
+  // Above this, confirm before writing to the clipboard.
+  var LARGE_BYTES = 1024 * 1024;
 
   function human(bytes) {
     if (bytes < 1024) return bytes + ' B';
@@ -40,6 +42,21 @@
         return response.text();
       })
       .then(function (text) {
+        // Copying every match in full can run to megabytes. Ask before writing
+        // something that large to the clipboard rather than truncating it —
+        // a cut passage would invite the receiving AI to fill the gap, which
+        // is the failure this feature exists to prevent (hansard-7pk).
+        var size = new Blob([text]).size;
+        if (size > LARGE_BYTES) {
+          var ok = window.confirm(
+            'This is ' + human(size) + ' across ' + countPassages(text) +
+            ' passages — larger than many AI tools accept in one paste.\n\n' +
+            'Copy all of it?');
+          if (!ok) {
+            flash(label, 'Not copied', original);
+            return;
+          }
+        }
         return navigator.clipboard.writeText(text).then(function () {
           var n = countPassages(text);
           flash(label, 'Copied · ' + n + (n === 1 ? ' passage · ' : ' passages · ')

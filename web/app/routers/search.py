@@ -23,6 +23,18 @@ def _fetch_year_counts() -> list[dict]:
             return [{"yr": row[0], "n": row[1]} for row in cur.fetchall()]
 
 
+def search_scope(n: int, limit: int, full: bool) -> str:
+    """Describe exactly what a machine-readable search block contains.
+
+    Only claims "all N" when the matches were exhausted. Hitting the limit means
+    there may be more, and saying "all" there would tell a reader — or an AI —
+    that it has the complete set when it does not.
+    """
+    kind = "matching speeches, full text" if full else "matching excerpts"
+    prefix = "top" if n >= limit else "all"
+    return f"{prefix} {n} {kind}"
+
+
 @router.get("/search", response_class=HTMLResponse)
 def search_page(
     request: Request,
@@ -51,13 +63,10 @@ def search_page(
         stats = corpus_stats()
         if format == "json":
             return JSONResponse(aiformat.json_payload(stats, f"search: {q}", results))
-        if full:
-            scope = f"{'all ' if all else 'top '}{len(results)} matching speeches, full text"
-            notes = ()
-        else:
-            scope = f"top {len(results)} matching excerpts"
-            notes = ("Full text of any result: add &full=1 to this URL, or use "
-                     "the MCP get_speech tool with the speech_id.",)
+        scope = search_scope(len(results), limit, bool(full))
+        notes = () if full else (
+            "Full text of any result: add &full=1 to this URL, or use "
+            "the MCP get_speech tool with the speech_id.",)
         md = aiformat.format_search_results(
             stats, q, mode, results, scope, notes=notes, full=bool(full))
         return PlainTextResponse(md, media_type=MD_MEDIA_TYPE)

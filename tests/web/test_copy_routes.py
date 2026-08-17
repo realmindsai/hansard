@@ -62,8 +62,19 @@ class TestSearchFullAndAll:
         assert len(full) > len(excerpt), "full text should exceed matched chunks"
 
     def test_search_scope_line_states_what_it_contains(self, client, encoder_available):
+        """Either "all N" (matches exhausted) or "top N" (limit reached) — never
+        "all" when there may be more, which would tell a reader it has the
+        complete set when it does not."""
         body = client.get("/search?q=housing&format=md&mode=exact&full=1&all=1").text
-        assert re.search(r"This block: all \d+ matching speeches, full text", body)
+        assert re.search(r"This block: (all|top) \d+ matching speeches, full text", body)
+
+    def test_scope_does_not_claim_all_when_the_limit_was_hit(self, client, encoder_available):
+        body = client.get("/search?q=the&format=md&mode=exact&full=1&all=1").text
+        m = re.search(r"This block: (all|top) (\d+) matching speeches", body)
+        assert m, "scope line missing"
+        prefix, n = m.group(1), int(m.group(2))
+        if n >= 500:
+            assert prefix == "top", "claimed 'all' while capped at the limit"
 
     def test_search_excerpt_mode_says_how_to_get_full_text(self, client, encoder_available):
         body = client.get("/search?q=housing&format=md&mode=exact").text

@@ -93,3 +93,26 @@ class TestFormatSpeech:
 
     def test_format_speech_carries_the_verbatim_caveat(self):
         assert "does not make it true" in aiformat.format_speech(STATS, ROW)
+
+
+class TestScopeHonesty:
+    """"all N" must mean the matches were exhausted, not that we hit the limit."""
+
+    def test_says_all_when_matches_were_exhausted(self):
+        from web.app.routers.search import search_scope
+        assert search_scope(n=37, limit=500, full=True) == "all 37 matching speeches, full text"
+
+    def test_says_top_when_the_limit_was_reached(self):
+        from web.app.routers.search import search_scope
+        scope = search_scope(n=500, limit=500, full=True)
+        assert scope.startswith("top 500")
+        assert "all 500" not in scope
+
+    def test_excerpt_wording_unchanged(self):
+        from web.app.routers.search import search_scope
+        assert search_scope(n=20, limit=20, full=False) == "top 20 matching excerpts"
+
+    def test_full_wording_says_speeches_not_excerpts(self):
+        from web.app.routers.search import search_scope
+        assert "speeches" in search_scope(n=5, limit=500, full=True)
+        assert "excerpt" not in search_scope(n=5, limit=500, full=True)
