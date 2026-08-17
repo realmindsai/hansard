@@ -71,3 +71,37 @@ class TestSittingDay:
 
     def test_label_falls_back_to_raw_value(self):
         assert day("not-a-date").label == "not-a-date"
+
+
+class TestHouseChips:
+    """hansard-tvn: cards showed 'LA LA LC'.
+
+    speeches.house holds an empty string on 1,391 rows; array_remove(..., NULL)
+    strips NULL but not '', and the template treated 'not Council' as Assembly,
+    so the blank rendered as a second Assembly chip.
+    """
+
+    def test_blank_house_is_dropped(self):
+        d = day("2026-08-13", houses=("", "Legislative Assembly", "Legislative Council"))
+        assert d.chambers == ["Legislative Assembly", "Legislative Council"]
+
+    def test_whitespace_only_house_is_dropped(self):
+        d = day("2026-08-13", houses=("   ", "Legislative Council"))
+        assert d.chambers == ["Legislative Council"]
+
+    def test_no_duplicate_chambers(self):
+        d = day("2026-08-13", houses=("Legislative Assembly", "Legislative Assembly"))
+        assert d.chambers == ["Legislative Assembly"]
+
+    def test_unknown_house_is_not_reported_as_assembly(self):
+        """Defaulting an unknown chamber to the Assembly is a factual claim the
+        data does not support."""
+        d = day("2026-08-13", houses=("Something Else",))
+        assert d.chambers == []
+
+    def test_short_codes_for_display(self):
+        d = day("2026-08-13", houses=("Legislative Assembly", "Legislative Council"))
+        assert d.chamber_codes == [("Legislative Assembly", "LA"), ("Legislative Council", "LC")]
+
+    def test_no_houses_at_all(self):
+        assert day("2026-08-13", houses=()).chambers == []

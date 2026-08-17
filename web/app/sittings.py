@@ -41,6 +41,33 @@ class SittingDay:
         return human_date(self.date) or self.date
 
     @property
+    def chambers(self) -> list[str]:
+        """Recognised chambers for this day, deduplicated.
+
+        speeches.house carries an empty string on some rows, and blank must not
+        fall through to "Assembly" — reporting a chamber the record does not give
+        is a small factual claim, and it rendered as a phantom second LA chip
+        (hansard-tvn).
+        """
+        seen = []
+        for raw in self.houses or []:
+            text = (raw or "").strip().lower()
+            if "council" in text:
+                name = "Legislative Council"
+            elif "assembly" in text:
+                name = "Legislative Assembly"
+            else:
+                continue
+            if name not in seen:
+                seen.append(name)
+        return sorted(seen)
+
+    @property
+    def chamber_codes(self) -> list[tuple[str, str]]:
+        """(full name, short code) pairs for chip rendering."""
+        return [(c, "LC" if "Council" in c else "LA") for c in self.chambers]
+
+    @property
     def weekday(self) -> str:
         d = self._parsed
         return d.strftime("%A") if d else ""
@@ -90,7 +117,7 @@ SELECT date,
        count(*)                                   AS speeches,
        count(DISTINCT section_header)             AS debates,
        count(DISTINCT speaker_key)                AS speakers,
-       array_remove(array_agg(DISTINCT house), NULL) AS houses
+       array_remove(array_agg(DISTINCT nullif(trim(house), '')), NULL) AS houses
 FROM speeches
 WHERE date IS NOT NULL AND date <> ''
 GROUP BY date

@@ -40,10 +40,12 @@
             {{ d.debates }} debate{{ '' if d.debates == 1 else 's' }}
             · {{ d.speakers }} member{{ '' if d.speakers == 1 else 's' }}
           </div>
+          {# chamber_codes drops blank/unrecognised house values, so a card
+             cannot show a phantom second LA chip (hansard-tvn). #}
           <div class="vh-sitting-card__houses">
-            {% for h in d.houses %}
-            <span class="vh-chip {% if 'Council' in h %}vh-chip--council{% else %}vh-chip--assembly{% endif %}"
-                  style="font-size:10px">{{ 'LC' if 'Council' in h else 'LA' }}</span>
+            {% for name, code in d.chamber_codes %}
+            <span class="vh-chip {% if code == 'LC' %}vh-chip--council{% else %}vh-chip--assembly{% endif %}"
+                  style="font-size:10px" title="{{ name }}">{{ code }}</span>
             {% endfor %}
           </div>
         </a>

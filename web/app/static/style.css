@@ -8,6 +8,14 @@
 @import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400;1,6..72,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
 :root {
+  /* Declare the design's intent (hansard-tvn). This stylesheet is light-only —
+     there is no dark theme and no prefers-color-scheme block. Without this
+     declaration Chrome's auto-dark-theme force-darkens the page, and any element
+     that pins a light background while inheriting its text colour ends up
+     light-on-light. The Sittings cards were unreadable that way. If a real dark
+     theme is ever wanted, it belongs here as redefined tokens, not as a patch. */
+  color-scheme: light;
+
   /* -------- Civic palette -------- */
   --vh-council:        #7A1F2B;   /* Legislative Council (red chamber) — signature */
   --vh-council-ink:    #5B1620;   /* deeper wine for hover/active */
@@ -520,12 +528,12 @@ body {
 }
 .vh-sitting-card {
   display: block;
+  color: var(--vh-ink);
   padding: 12px 14px;
   border: 1px solid var(--vh-rule);
   border-radius: 5px;
   background: var(--vh-card);
   text-decoration: none;
-  color: inherit;
 }
 .vh-sitting-card:hover {
   border-color: var(--vh-ink);
@@ -535,6 +543,9 @@ body {
   font-family: var(--vh-serif);
   font-size: 16px;
   font-weight: 600;
+  /* Explicit, not inherited: the card pins a light background, so an inherited
+     colour can come from a palette that does not match it. */
+  color: var(--vh-ink);
 }
 .vh-sitting-card__meta,
 .vh-sitting-card__stats {
