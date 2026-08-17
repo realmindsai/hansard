@@ -155,8 +155,11 @@ Gotchas: the mounted MCP sub-app's lifespan never runs, so `main.py`'s
 lifespan runs `mcp.session_manager.run()` (and the mount call at import time
 is what creates the session manager — don't reorder). DNS-rebinding host
 whitelisting is disabled (public endpoint behind nginx; it 421s unknown Host
-headers otherwise). `/mcp` is open but rate-limited per IP (0.25s min
-interval, `web/app/rate_limit.py`).
+headers otherwise). `/mcp` is open but rate-limited per client (token bucket:
+burst 10, 2 req/s sustained — an MCP handshake is a burst, so a min-interval
+limiter 429s every real client; key from CF-Connecting-IP/X-Forwarded-For
+because behind cloudflared the socket peer is always localhost —
+`web/app/rate_limit.py`).
 
 ## Corpus refresh (scheduled)
 

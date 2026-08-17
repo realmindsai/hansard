@@ -154,9 +154,17 @@ class TestHttpMount:
         body = r.json()
         assert body["result"]["serverInfo"]["name"] == "victorian-hansard"
 
+    def test_handshake_burst_is_not_rate_limited(self, lifespan_client):
+        """Regression: `claude mcp add` got 429'd on its second handshake
+        request by the old min-interval limiter (2026-08-18)."""
+        for i in range(3):
+            r = lifespan_client.post("/mcp", json={
+                "jsonrpc": "2.0", "id": 10 + i, "method": "ping", "params": {},
+            }, headers={"Accept": "application/json, text/event-stream",
+                        "Content-Type": "application/json"})
+            assert r.status_code != 429, f"burst request {i} was rate limited"
+
     def test_tools_list_over_http(self, lifespan_client):
-        import time
-        time.sleep(0.3)  # respect the per-IP rate limit (0.25s min interval)
         r = lifespan_client.post("/mcp", json={
             "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {},
         }, headers={"Accept": "application/json, text/event-stream",

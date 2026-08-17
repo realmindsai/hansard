@@ -293,12 +293,18 @@ from web.app.mcp_server import mcp as _hansard_mcp
 
 @app.middleware("http")
 async def _mcp_rate_limit(request: Request, call_next):
-    """Open endpoint, but not a free-for-all. 0.25s min interval per IP —
-    an MCP handshake (initialize, tools/list, call) is a quick burst, so a
-    full 1s gap would 429 every legitimate client on its second request."""
+    """Open endpoint, but not a free-for-all: token bucket per real client.
+
+    Burst of 10 then 2 req/s sustained — an MCP handshake (initialize,
+    notifications/initialized, tools/list) is a millisecond burst, and a
+    min-interval limiter 429'd every legitimate client's second request.
+    The key comes from CF-Connecting-IP / X-Forwarded-For because the app
+    sits behind cloudflared: the socket peer is always localhost, which
+    would give every visitor one shared bucket."""
     if request.url.path.startswith("/mcp"):
-        ip = request.client.host if request.client else "unknown"
-        if not _rate_limit.allow(f"mcp:{ip}", 0.25):
+        peer = request.client.host if request.client else "unknown"
+        key = _rate_limit.client_key(request.headers, peer)
+        if not _rate_limit.allow_burst(f"mcp:{key}"):
             return JSONResponse(
                 {"error": "rate_limited",
                  "detail": "Rate limited — retry shortly."},
