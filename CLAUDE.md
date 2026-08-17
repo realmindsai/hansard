@@ -130,6 +130,34 @@ failure. A test asserts no bill page contains a passed/defeated claim; keep it.
 answer — `?refresh=1` is the only thing that regenerates. The fingerprint means a
 refresh that adds speeches retires cached answers automatically.
 
+### AI-native interface (llms.txt, format=md/json, /mcp)
+
+Spec: `docs/superpowers/specs/2026-08-18-hansard-ai-interface-design.md` (hansard-a7e).
+
+Three surfaces, **one formatter** (`web/app/aiformat.py`) — ?format=md|json on
+`/search`, `/speaker/<key>`, `/debate/…`, `/sittings/<date>`, `/bills` and `/bills/<slug>`;
+`/llms.txt`; and an MCP server at `/mcp` (`web/app/mcp_server.py`, FastMCP,
+stateless streamable HTTP, retrieval-only — 11 tools, shared SQL in
+`web/app/queries.py`). hansard-7pk (copy-for-AI) must reuse `aiformat`, not
+grow a second formatter.
+
+Rules that tests enforce — keep them:
+- Every machine-readable output opens with the coverage envelope (window,
+  counts, "This block: …", verbatim-not-fact caveat).
+- Out-of-coverage is a first-class answer (`resolve_speaker("Steve Bracks")`
+  says "not in the corpus window", never an empty list).
+- No bill output claims passed/defeated — same rule as the bill pages.
+- MCP tools never leak tracebacks; errors are guidance text.
+- `aggregate` counts keyword matches only — semantic similarity has no match
+  cutoff, so counting it would fabricate numbers.
+
+Gotchas: the mounted MCP sub-app's lifespan never runs, so `main.py`'s
+lifespan runs `mcp.session_manager.run()` (and the mount call at import time
+is what creates the session manager — don't reorder). DNS-rebinding host
+whitelisting is disabled (public endpoint behind nginx; it 421s unknown Host
+headers otherwise). `/mcp` is open but rate-limited per IP (0.25s min
+interval, `web/app/rate_limit.py`).
+
 ## Corpus refresh (scheduled)
 
 ```
