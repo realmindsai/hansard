@@ -21,6 +21,12 @@
     {% endif %}
   </p>
 
+  <div style="display:flex;justify-content:flex-end;padding-bottom:8px">
+    {% with url = "/sittings/" ~ date_iso ~ "?format=md", label = "Copy this sitting" %}
+      {% include "partials/copy_button.html" %}
+    {% endwith %}
+  </div>
+
   <hr class="vh-rule--double" style="margin-top:14px">
 
   {# Busiest debate first — the same ordering the homepage feed uses, so the

@@ -21,6 +21,13 @@
   {% if speaker.electorate %}
   <div class="vh-meta" style="margin-bottom:6px">{{ speaker.electorate }}</div>
   {% endif %}
+  <div style="display:flex;justify-content:flex-end;padding-bottom:6px">
+    {% with url = "/speaker/" ~ (speaker.name | urlencode) ~ "?format=md",
+            label = "Copy this member's speeches" %}
+      {% include "partials/copy_button.html" %}
+    {% endwith %}
+  </div>
+
   <div class="vh-speaker-stats">
     <span>{{ debate_count }} debates</span>
     <span style="color:var(--vh-rule)">·</span>

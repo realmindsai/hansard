@@ -34,6 +34,12 @@
     official record.
   </p>
 
+  <div style="display:flex;justify-content:flex-end;padding-bottom:8px">
+    {% with url = "/bills/" ~ bill.slug ~ "?format=md", label = "Copy this bill" %}
+      {% include "partials/copy_button.html" %}
+    {% endwith %}
+  </div>
+
   <hr class="vh-rule--double" style="margin-top:14px">
 
   <h2 class="vh-h2" style="margin:22px 0 10px">Passage through the Parliament</h2>

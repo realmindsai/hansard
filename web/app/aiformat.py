@@ -18,7 +18,7 @@ from __future__ import annotations
 import datetime as _dt
 import decimal as _decimal
 
-from .display import human_date
+from .display import human_date, strip_speech_preamble
 
 SITE = "https://hansard.realmindsai.com.au"
 
@@ -85,10 +85,18 @@ def speech_block(row: dict, *, full: bool = True) -> str:
         row.get("activity_type"),
     ) if x)
     if full:
-        body = (row.get("text") or "").strip()
+        # full_text first: a search row carries the matched chunk in
+        # chunk_text and the whole speech in full_text, so "full" must mean
+        # the speech and not the passage that matched.
+        body = (row.get("full_text") or row.get("text")
+                or row.get("chunk_text") or "").strip()
     else:
         body = (row.get("chunk_text") or row.get("snippet")
                 or row.get("summary") or "").strip()
+    # Hansard writes the attribution into the text itself, so without this every
+    # block repeats the member's name and full ministerial title directly under
+    # a heading that already names them.
+    body = strip_speech_preamble(body)
     speech_id = row.get("id") if row.get("id") is not None else row.get("speech_id")
     cite = " · ".join(x for x in (
         f"speech_id: {speech_id}" if speech_id is not None else None,
@@ -101,6 +109,12 @@ def speech_block(row: dict, *, full: bool = True) -> str:
     if cite:
         parts += ["", cite]
     return "\n".join(parts)
+
+
+def format_speech(stats: dict, row: dict) -> str:
+    """One contribution in full — the single-passage copy target."""
+    head = envelope(stats, "one contribution", "one contribution, full text")
+    return head + "\n\n" + speech_block(row, full=True)
 
 
 def format_speeches(stats: dict, title: str, scope: str, rows: list[dict], *,
@@ -128,7 +142,8 @@ def json_payload(stats: dict, title: str, rows: list[dict]) -> dict:
 
 def format_search_results(stats: dict, query: str, mode: str,
                           rows: list[dict], scope: str,
-                          notes: tuple[str, ...] = ()) -> str:
+                          notes: tuple[str, ...] = (),
+                          full: bool = False) -> str:
     title = f"search: {query}"
     src = f"{SITE}/search"
     head = envelope(stats, title, f"{scope} ({mode} mode, ranked)",
@@ -137,7 +152,7 @@ def format_search_results(stats: dict, query: str, mode: str,
         return head + "\n\nNo matching passages. An empty result means the " \
                       "term was not found in the corpus window — check " \
                       "corpus_coverage before concluding anything further."
-    blocks = [speech_block(r, full=False) for r in rows]
+    blocks = [speech_block(r, full=full) for r in rows]
     return head + "\n\n" + "\n\n---\n\n".join(blocks)
 
 

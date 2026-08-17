@@ -131,6 +131,10 @@ def hybrid_search(
                 s.page_header,
                 s.house,
                 s.pdf_url,
+                -- Whole speech alongside the matched chunk, so a copy/export
+                -- can offer full text without a second round trip. The HTML
+                -- results page keeps rendering chunk_text (hansard-7pk).
+                s.text AS full_text,
                 ts_headline(
                     fts.chunk_text,
                     plainto_tsquery('english', %(query)s),
@@ -188,6 +192,10 @@ def hybrid_search(
                 s.page_header,
                 s.house,
                 s.pdf_url,
+                -- Whole speech alongside the matched chunk, so a copy/export
+                -- can offer full text without a second round trip. The HTML
+                -- results page keeps rendering chunk_text (hansard-7pk).
+                s.text AS full_text,
                 NULL AS snippet
             FROM rrf
             LEFT JOIN speeches s ON s.id = rrf.speech_id

@@ -581,3 +581,30 @@ body {
 @media (max-width: 720px) {
   .vh-stage { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* -------- Copy-for-AI control (hansard-7pk) -------- */
+.vh-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--vh-sans);
+  font-size: 11px;
+  color: var(--vh-ink-2);
+  background: var(--vh-card);
+  border: 1px solid var(--vh-rule);
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.6;
+}
+.vh-copy:hover {
+  color: var(--vh-white);
+  background: var(--vh-ink);
+  border-color: var(--vh-ink);
+}
+.vh-copy:focus-visible {
+  outline: 2px solid var(--vh-council);
+  outline-offset: 2px;
+}
+.vh-copy svg { flex: none; }

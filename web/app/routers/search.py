@@ -32,25 +32,34 @@ def search_page(
     party: List[str] = Query(default=[]),
     chamber: List[str] = Query(default=[]),
     format: str = Query(default=""),
+    full: int = Query(default=0),
+    all: int = Query(default=0),
 ):
     # Machine-readable arm of the AI interface (spec: 2026-08-18 AI interface).
     # The HTML page below is untouched when format is omitted.
     if format in ("md", "json") and q:
+        # all=1 lifts the page limit so a copy can take every match rather than
+        # the first screen; full=1 emits whole speeches instead of the matched
+        # chunk (hansard-7pk).
+        limit = 500 if all else 20
         with get_conn() as conn:
             results = hybrid_search(
                 conn, q,
                 speaker=speaker.strip() or None,
-                chamber=chamber, party=party, mode=mode, limit=20,
+                chamber=chamber, party=party, mode=mode, limit=limit,
             )
         stats = corpus_stats()
         if format == "json":
             return JSONResponse(aiformat.json_payload(stats, f"search: {q}", results))
+        if full:
+            scope = f"{'all ' if all else 'top '}{len(results)} matching speeches, full text"
+            notes = ()
+        else:
+            scope = f"top {len(results)} matching excerpts"
+            notes = ("Full text of any result: add &full=1 to this URL, or use "
+                     "the MCP get_speech tool with the speech_id.",)
         md = aiformat.format_search_results(
-            stats, q, mode, results,
-            f"top {len(results)} matching excerpts",
-            notes=("Full text of any result: fetch "
-                   f"{aiformat.SITE}/debate/... from the web UI, or the MCP "
-                   "get_speech tool with the speech_id.",))
+            stats, q, mode, results, scope, notes=notes, full=bool(full))
         return PlainTextResponse(md, media_type=MD_MEDIA_TYPE)
 
     year_counts = _fetch_year_counts()

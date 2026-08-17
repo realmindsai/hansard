@@ -240,6 +240,46 @@ def sittings_index(request: Request):
     })
 
 
+SPEECH_SQL = """
+SELECT s.id, s.speaker, s.text, s.date, s.section_header, s.activity_type,
+       s.house, s.pdf_url, s.filename,
+       coalesce(sp.display_name, s.speaker) AS display_name,
+       sp.party, sp.electorate
+FROM speeches s
+LEFT JOIN speakers sp ON s.speaker_key = sp.name
+WHERE s.id = %s
+"""
+
+
+@app.get("/speech/{speech_id}")
+def speech_detail(speech_id: int, format: str = "md"):
+    """One contribution, in full, as markdown (hansard-7pk).
+
+    The single-passage copy target. Markdown only — nothing links here as a
+    page, and the web UI already renders speeches inside their debate.
+    """
+    from fastapi import HTTPException
+    from fastapi.responses import PlainTextResponse
+    from web.app.db import get_conn
+    from web.app import aiformat
+    from web.app.corpus import corpus_stats
+    import psycopg2.extras
+
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(SPEECH_SQL, [speech_id])
+            row = cur.fetchone()
+    if row is None:
+        raise HTTPException(404, "No such speech")
+
+    stats = corpus_stats()
+    row = dict(row)
+    if format == "json":
+        return JSONResponse(aiformat.json_payload(stats, "one contribution", [row]))
+    return PlainTextResponse(aiformat.format_speech(stats, row),
+                             media_type="text/markdown; charset=utf-8")
+
+
 @app.get("/sittings/{sitting_date}", response_class=HTMLResponse)
 def sitting_day(request: Request, sitting_date: str, format: str = ""):
     """One sitting day's business, busiest debate first."""
@@ -276,6 +316,9 @@ def sitting_day(request: Request, sitting_date: str, format: str = ""):
     return templates.TemplateResponse(request, "sitting_day.html", context={
         "debates": debates,
         "label": human_date(sitting_date),
+        # ISO form for machine URLs (the copy-for-AI target); the prose label
+        # above is what the page renders.
+        "date_iso": sitting_date,
         "weekday": parsed.strftime("%A"),
         "official_pdf": official,
         "active_nav": "sittings",

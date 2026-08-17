@@ -1,4 +1,16 @@
 {% if results %}
+{#
+  Copy-for-AI (hansard-7pk). The header copies every match in full; each result
+  carries its own single-passage copy. Both hit ?format=md endpoints, so the
+  clipboard and the API cannot drift.
+#}
+<div style="display:flex;justify-content:flex-end;gap:8px;padding:0 0 10px">
+  {% set qs = "q=" ~ (query | urlencode) ~ "&mode=" ~ (mode | default('semantic')) %}
+  {% with url = "/search?" ~ qs ~ "&format=md&full=1&all=1",
+          label = "Copy all results" %}
+    {% include "partials/copy_button.html" %}
+  {% endwith %}
+</div>
 {% for r in results %}
 <div class="vh-result">
   <div class="vh-result__meta">
@@ -27,6 +39,9 @@
       {# Provenance: Parliament's own PDF, so a passage can be verified against
          the official record rather than taken on trust (hansard-bzq). #}
       {% if r.pdf_url %}<a href="{{ r.pdf_url }}" class="vh-link vh-meta" target="_blank" rel="noopener">Official PDF &#8599;</a>{% endif %}
+      {% if r.speech_id %}
+      {% with url = "/speech/" ~ r.speech_id, label = "Copy" %}{% include "partials/copy_button.html" %}{% endwith %}
+      {% endif %}
     </span>
     {% endif %}
   </div>

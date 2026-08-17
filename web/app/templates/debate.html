@@ -17,6 +17,10 @@
       <span class="vh-meta">
         {{ speeches | length }} contribution{{ '' if speeches|length == 1 else 's' }}
       </span>
+      {% with url = "/debate/" ~ (filename | urlencode) ~ "/" ~ (section | replace('/', '|') | urlencode) ~ "?format=md",
+              label = "Copy debate" %}
+        {% include "partials/copy_button.html" %}
+      {% endwith %}
       {# Provenance: verify this debate against Parliament's own PDF (hansard-bzq).
          Uses pdf_url, not the stored external_url, which is a session-scoped
          isysquery link and returns 404. #}
