@@ -147,9 +147,10 @@ class TestHomepageAffordances:
     site telling anyone they existed."""
 
     def test_home_says_what_the_site_is(self, client, pg_conn):
-        text = client.get("/").text
-        assert "What this is" in text
-        assert "searched by meaning" in text
+        # Whitespace-normalised: the copy wraps across lines in the template.
+        body = re.sub(r"\s+", " ", client.get("/").text)
+        assert "What this is" in body
+        assert "searched by meaning" in body
 
     def test_home_states_it_is_not_official(self, client, pg_conn):
         """The relationship to the official Hansard must be explicit."""
@@ -160,9 +161,9 @@ class TestHomepageAffordances:
         assert "official record is correct" in body
 
     def test_home_explains_what_it_adds_over_the_official_record(self, client, pg_conn):
-        text = client.get("/").text
-        assert "matches words" in text          # official
-        assert "matches ideas" in text          # this site
+        body = re.sub(r"\s+", " ", client.get("/").text)
+        assert "matches words" in body          # official
+        assert "matches ideas" in body          # this site
 
     def test_home_advertises_the_mcp_endpoint(self, client, pg_conn):
         text = client.get("/").text
@@ -174,10 +175,10 @@ class TestHomepageAffordances:
 
     def test_home_mentions_chatgpt_with_its_caveat(self, client, pg_conn):
         """Do not promise a path that may not work: state the search/fetch limit."""
-        text = client.get("/").text
-        assert "ChatGPT" in text
-        assert "deep research" in text
-        assert "search_hansard" in text
+        body = re.sub(r"\s+", " ", client.get("/").text)
+        assert "ChatGPT" in body
+        assert "deep research" in body
+        assert "search_hansard" in body
 
     def test_home_links_the_plain_http_alternative(self, client, pg_conn):
         text = client.get("/").text
@@ -189,4 +190,6 @@ class TestHomepageAffordances:
         assert f"{SITE}/mcp" in client.get("/").text
 
     def test_read_only_and_no_key_is_stated(self, client, pg_conn):
-        assert "No account, no key" in client.get("/").text
+        body = re.sub(r"\s+", " ", client.get("/").text).lower()
+        assert "read-only" in body
+        assert "no account, no key" in body

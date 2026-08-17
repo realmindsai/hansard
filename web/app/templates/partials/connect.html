@@ -1,59 +1,68 @@
 {#
-  How to connect an AI client. Everything here is verifiable against the running
-  server (/llms.txt lists the same endpoint and tools), and the ChatGPT note
-  states a real limitation rather than promising a path that may not work.
+  Connect an AI. The endpoint block is the page's signature: the darkest thing
+  on a cream page, and copyable, because "the record is addressable" is the
+  whole point of this section.
+
+  Everything here is verifiable against the running server (/llms.txt lists the
+  same endpoint and tools). The ChatGPT note states a real limitation rather
+  than promising a path that may not work.
 #}
 <section id="connect" class="vh-connect">
-  <div class="vh-eyebrow" style="color:var(--vh-ink)">Connect your AI</div>
-  <h2 class="vh-h2" style="margin:6px 0 8px">Ask the record from Claude or ChatGPT</h2>
-  <p class="vh-lede" style="max-width:70ch;margin:0 0 4px">
-    This site speaks the Model Context Protocol, so an AI client can query the
-    corpus itself instead of scraping pages. Every result carries its citations
-    and the coverage window, and a question about someone who left Parliament
-    before the window is answered as “outside the corpus”, not with silence.
-  </p>
-  <p class="vh-meta" style="max-width:70ch">Read-only. No account, no key.</p>
 
-  <div class="vh-connect__endpoint">
-    <span class="vh-meta">MCP endpoint</span>
-    <code class="vh-mono">{{ mcp_endpoint }}</code>
+  <div class="vh-eyebrow" style="color:var(--vh-council)">Connect your AI</div>
+  <h2 class="vh-h2" style="margin:6px 0 0">Ask the record from Claude or ChatGPT</h2>
+  <p class="vh-connect__lead">
+    This site speaks the Model Context Protocol, so an AI client can query the
+    corpus itself instead of scraping pages. Answers come back with citations and
+    the coverage window attached, and a question about someone who left
+    Parliament before the window is answered as “outside the corpus” rather than
+    with silence. Read-only, no account, no key.
+  </p>
+
+  <div class="vh-wire">
+    <div>
+      <span class="vh-wire__label">MCP endpoint</span>
+      <span class="vh-wire__url">{{ mcp_endpoint }}</span>
+    </div>
+    {% with url = "/llms.txt", label = "Copy setup notes" %}
+      {% include "partials/copy_button.html" %}
+    {% endwith %}
   </div>
 
-  <div class="vh-connect__grid">
+  <div class="vh-clients">
 
-    <div class="vh-afford">
-      <div class="vh-afford__title">Claude Code</div>
-      <p class="vh-afford__body">One command in your terminal:</p>
-      <pre class="vh-code"><code>claude mcp add --transport http \
+    <div class="vh-client">
+      <div class="vh-client__name">Claude Code</div>
+      <pre class="vh-cmd"><code>claude mcp add --transport http \
   hansard {{ mcp_endpoint }}</code></pre>
-      <p class="vh-afford__body">Then ask Claude about Victorian Parliament as normal.</p>
+      <p class="vh-client__body">Then ask about Victorian Parliament as normal.</p>
     </div>
 
-    <div class="vh-afford">
-      <div class="vh-afford__title">Claude desktop &amp; web</div>
-      <p class="vh-afford__body">
+    <div class="vh-client">
+      <div class="vh-client__name">Claude desktop &amp; web</div>
+      <p class="vh-client__body">
         Settings → Connectors → <b>Add custom connector</b>, and paste the
         endpoint above. Custom connectors are a paid-plan feature.
       </p>
     </div>
 
-    <div class="vh-afford">
-      <div class="vh-afford__title">ChatGPT</div>
-      <p class="vh-afford__body">
-        Add the endpoint as a custom MCP connector in Settings → Connectors.
-        Note that ChatGPT's <i>deep research</i> connectors expect tools named
-        <code>search</code> and <code>fetch</code>; this server exposes named
-        tools like <code>search_hansard</code> and <code>get_speech</code>, so
-        deep research may not pick it up even where a general connector works.
+    <div class="vh-client">
+      <div class="vh-client__name">ChatGPT</div>
+      <p class="vh-client__body">
+        Add the endpoint as a custom MCP connector under Settings → Connectors.
+        Its <i>deep research</i> mode expects tools named <code>search</code> and
+        <code>fetch</code>; this server exposes <code>search_hansard</code> and
+        <code>get_speech</code>, so deep research may not pick it up even where a
+        general connector works.
       </p>
     </div>
 
   </div>
 
-  <details class="vh-connect__details">
-    <summary class="vh-link">What your AI can call, and what to try</summary>
-    <div style="padding-top:10px">
-      <p class="vh-afford__body" style="max-width:70ch">
+  <details class="vh-more">
+    <summary>What your AI can call, and what to try</summary>
+    <div class="vh-more__body">
+      <p>
         Eleven read-only tools: <code>corpus_coverage</code>,
         <code>resolve_speaker</code>, <code>get_speaker</code>,
         <code>search_hansard</code>, <code>get_speech</code>,
@@ -61,18 +70,17 @@
         <code>list_bills</code>, <code>get_bill</code>, <code>aggregate</code>,
         <code>list_speeches</code>.
       </p>
-      <p class="vh-afford__body" style="max-width:70ch">
-        Good first questions: <i>“Summarise what the Legislative Council said
-        about gambling reform this year, with citations.”</i> ·
-        <i>“How did the Firearms Amendment Bill 2026 progress, and who spoke on
-        it?”</i> · <i>“What did members say on the last sitting day?”</i>
+      <p>
+        Worth asking: “Summarise what the Legislative Council said about
+        gambling reform this year, with citations.” · “How did the Firearms
+        Amendment Bill 2026 progress, and who spoke on it?” · “What did members
+        say on the last sitting day?”
       </p>
-      <p class="vh-afford__body" style="max-width:70ch">
-        Prefer plain HTTP? Add <code>&amp;format=md</code> to any search,
-        member, debate, sitting or bill URL and you get the same content as
-        markdown — or <a class="vh-link" href="/llms.txt">read /llms.txt</a>,
-        which describes the corpus and endpoints for an agent that finds the
-        site on its own.
+      <p>
+        Not using MCP? Add <code>&amp;format=md</code> to any search, member,
+        debate, sitting or bill URL for the same content as markdown, or read
+        <a class="vh-link" href="/llms.txt">/llms.txt</a>, which describes the
+        corpus for an agent that finds the site on its own.
       </p>
     </div>
   </details>

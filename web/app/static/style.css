@@ -609,76 +609,186 @@ body {
 }
 .vh-copy svg { flex: none; }
 
-/* -------- Homepage affordances + connect-your-AI (hansard-7pk / a7e discovery)
-   The MCP server and machine-readable endpoints existed with nothing on the
-   site telling anyone so. -------- */
-.vh-affordances {
-  border: 1px solid var(--vh-rule);
-  border-radius: 6px;
-  background: var(--vh-card);
-  padding: 22px;
-  margin-bottom: 24px;
-}
-.vh-affordances__grid,
-.vh-connect__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 18px;
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--vh-rule);
-}
-.vh-afford__title {
-  font-family: var(--vh-sans);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--vh-ink);
-  margin-bottom: 5px;
-}
-.vh-afford__body {
+
+/* ======================================================================
+   Homepage orientation: what this is, what it adds, how to connect an AI.
+   Written inside the site's existing gazette identity (cream ground, serif
+   masthead voice, chamber wine as the single accent) rather than a new one.
+
+   The one loud element is the endpoint "wire" — an inked, copyable block.
+   Everything around it stays quiet, because the point of the page is the
+   record, not the chrome.
+   ====================================================================== */
+
+.vh-orient { margin: 4px 0 34px; }
+
+/* Measure is the whole fix: this prose previously ran the full window width. */
+.vh-orient__lead {
   font-family: var(--vh-serif);
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--vh-ink-2);
-  margin: 0 0 8px;
+  font-size: 21px;
+  line-height: 1.42;
+  color: var(--vh-ink);
+  max-width: 34ch;
+  margin: 10px 0 0;
+  text-wrap: balance;
 }
-.vh-afford code {
-  font-family: var(--vh-mono);
-  font-size: 12px;
-  background: var(--vh-page);
-  padding: 1px 4px;
-  border-radius: 3px;
+.vh-orient__note {
+  font-family: var(--vh-sans);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--vh-ink-2);
+  max-width: 62ch;
+  margin: 12px 0 0;
+}
+.vh-orient__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 26px 44px;
+  align-items: start;
+  padding-bottom: 22px;
+}
+@media (max-width: 860px) {
+  .vh-orient__head { grid-template-columns: 1fr; gap: 14px; }
+  .vh-orient__lead { max-width: none; font-size: 19px; }
 }
 
-.vh-connect { padding: 20px 0 4px; }
-.vh-connect__endpoint {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin: 12px 0 4px;
-  padding: 10px 14px;
+/* Three ways into the same record. Not a sequence, so no numbering — each
+   card is labelled with the address it leads to, which is both true and
+   teaches the URL shape the AI interface uses. */
+.vh-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 1px;
+  background: var(--vh-rule);
   border: 1px solid var(--vh-rule);
-  border-radius: 5px;
+}
+.vh-way {
   background: var(--vh-card);
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
-.vh-connect__endpoint code {
+.vh-way__route {
   font-family: var(--vh-mono);
-  font-size: 13px;
+  font-size: 10.5px;
+  letter-spacing: .06em;
   color: var(--vh-council);
-  word-break: break-all;
 }
-.vh-code {
+.vh-way__title {
+  font-family: var(--vh-serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--vh-ink);
+  line-height: 1.25;
+}
+.vh-way__body {
+  font-family: var(--vh-sans);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--vh-ink-2);
+  margin: 0;
+  max-width: 46ch;
+}
+.vh-way__links { margin-top: auto; padding-top: 6px; display: flex; gap: 12px; flex-wrap: wrap; }
+
+/* ---- Connect: the signature ---- */
+.vh-connect { padding: 6px 0 4px; }
+.vh-connect__lead {
+  font-family: var(--vh-sans);
+  font-size: 14px;
+  line-height: 1.62;
+  color: var(--vh-ink-2);
+  max-width: 64ch;
+  margin: 8px 0 0;
+}
+
+/* The wire: the record, addressable. Deliberately the darkest thing on the
+   page — it is the one element worth remembering. */
+.vh-wire {
+  margin: 20px 0 0;
+  background: var(--vh-ink);
+  border-radius: 6px;
+  padding: 18px 20px;
+  display: flex;
+  gap: 16px 20px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.vh-wire__label {
+  font-family: var(--vh-sans);
+  font-size: 10.5px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: #A99C88;
+  display: block;
+  margin-bottom: 5px;
+}
+.vh-wire__url {
+  font-family: var(--vh-mono);
+  font-size: 15px;
+  color: var(--vh-page);
+  word-break: break-all;
+  line-height: 1.35;
+}
+.vh-wire .vh-copy {
+  background: transparent;
+  color: var(--vh-page);
+  border-color: #5A5145;
+}
+.vh-wire .vh-copy:hover {
+  background: var(--vh-page);
+  color: var(--vh-ink);
+  border-color: var(--vh-page);
+}
+
+.vh-clients {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 22px 34px;
+  margin-top: 24px;
+}
+.vh-client__name {
+  font-family: var(--vh-sans);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--vh-ink);
+  padding-bottom: 6px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid var(--vh-rule);
+}
+.vh-client__body {
+  font-family: var(--vh-sans);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--vh-ink-2);
+  margin: 0;
+  max-width: 44ch;
+}
+.vh-client__body code,
+.vh-connect code {
+  font-family: var(--vh-mono);
+  font-size: 12px;
+  color: var(--vh-council);
+}
+.vh-cmd {
   font-family: var(--vh-mono);
   font-size: 11.5px;
-  line-height: 1.5;
-  background: var(--vh-ink);
-  color: var(--vh-white);
-  padding: 10px 12px;
-  border-radius: 5px;
+  line-height: 1.6;
+  background: var(--vh-page-alt);
+  border: 1px solid var(--vh-rule);
+  border-radius: 4px;
+  padding: 9px 11px;
+  margin: 0 0 9px;
   overflow-x: auto;
-  margin: 0 0 8px;
+  color: var(--vh-ink);
 }
-.vh-code code { background: none; color: inherit; padding: 0; }
-.vh-connect__details { margin-top: 16px; font-family: var(--vh-sans); font-size: 13px; }
-.vh-connect__details summary { cursor: pointer; }
+.vh-cmd code { color: inherit; font-size: inherit; }
+
+.vh-more { margin-top: 22px; font-family: var(--vh-sans); font-size: 13px; }
+.vh-more summary { cursor: pointer; color: var(--vh-council); }
+.vh-more summary:focus-visible { outline: 2px solid var(--vh-council); outline-offset: 3px; }
+.vh-more__body { padding-top: 12px; max-width: 66ch; }
+.vh-more__body p { font-size: 13px; line-height: 1.65; color: var(--vh-ink-2); margin: 0 0 10px; }

@@ -75,3 +75,11 @@ def _mcp_endpoint():
 
 
 templates.env.globals["mcp_endpoint"] = _mcp_endpoint()
+
+
+# Cache-busting: version follows file contents, so an edited stylesheet is
+# always fetched fresh and nobody has to remember to bump a number.
+from .assets import css_version, js_version  # noqa: E402
+
+templates.env.globals["css_v"] = css_version()
+templates.env.globals["copy_js_v"] = js_version("copy.js")

@@ -1,63 +1,77 @@
 {#
-  What this site is, how it differs from the official Hansard, and how to point
-  an AI at it. Sits at the top of the homepage because none of it was
-  discoverable: the MCP server and the machine-readable endpoints existed with
-  nothing on the site saying so.
+  Orientation band: what this is, how it relates to the official Hansard, and
+  the three ways into the record.
 
-  Wording rule, same as everywhere else here: no claim the corpus cannot support.
-  This is explicitly not an official publication, and the official record wins.
+  None of this was discoverable before — the MCP server and the machine-readable
+  endpoints existed with nothing on the site saying so.
+
+  Each way is labelled with the address it leads to. That is true (they are real
+  routes), it teaches the URL shape the AI interface uses, and it avoids numbering
+  three things that are not a sequence.
 #}
-<section class="vh-affordances">
+<section class="vh-orient">
 
-  <div class="vh-affordances__intro">
-    <div class="vh-eyebrow" style="color:var(--vh-ink)">What this is</div>
-    <p class="vh-lede" style="margin:6px 0 0;max-width:70ch">
-      Victoria's parliamentary record, rebuilt so it can be searched by meaning
-      and read by machines. The words are Parliament's, taken from its own
-      Hansard; the searching, the member and bill histories, and the AI access
-      are what this site adds.
-    </p>
-    <p class="vh-meta" style="margin:8px 0 0;max-width:70ch">
-      Independent, and <b>not</b> an official publication — where this site and
-      the official record differ, the official record is correct. Every passage
-      links back to Parliament's own PDF so you can check it.
+  <div class="vh-orient__head">
+    <div>
+      <div class="vh-eyebrow" style="color:var(--vh-council)">What this is</div>
+      <p class="vh-orient__lead">
+        Victoria's parliamentary record, rebuilt so it can be searched by
+        meaning — and read by machines.
+      </p>
+    </div>
+    <p class="vh-orient__note">
+      The words are Parliament's, taken from its own Hansard. The searching, the
+      member and bill histories, and the AI access are what this site adds.
+      It is independent and <b>not</b> an official publication: where this site
+      and the official record differ, the official record is correct, and every
+      passage links back to Parliament's own PDF so you can check it.
       {{ coverage_sentence() }}
       <a href="/about-data" class="vh-link">About this data →</a>
     </p>
   </div>
 
-  <div class="vh-affordances__grid">
+  <div class="vh-ways">
 
-    <div class="vh-afford">
-      <div class="vh-afford__title">Search by meaning</div>
-      <p class="vh-afford__body">
+    <div class="vh-way">
+      <span class="vh-way__route">/search</span>
+      <h3 class="vh-way__title">Search by meaning</h3>
+      <p class="vh-way__body">
         The official Hansard matches words. This also matches ideas, so a search
-        for <i>rental affordability</i> finds a speech about
-        <i>housing stress</i> that never used your words.
+        for <i>rental affordability</i> finds a speech about <i>housing stress</i>
+        that never used your words.
       </p>
-      <a class="vh-link vh-meta" href="/search">Search the record →</a>
+      <div class="vh-way__links">
+        <a class="vh-link vh-meta" href="/search">Search →</a>
+        <a class="vh-link vh-meta" href="/ask">Ask a question →</a>
+      </div>
     </div>
 
-    <div class="vh-afford">
-      <div class="vh-afford__title">Follow a person or a bill</div>
-      <p class="vh-afford__body">
-        Speeches are stitched into members and legislation, so you can read
-        everything one member said, or a bill's whole passage across the sitting
-        days it took — neither of which the document archive is arranged to do.
+    <div class="vh-way">
+      <span class="vh-way__route">/bills · /speakers · /sittings</span>
+      <h3 class="vh-way__title">Follow a member or a bill</h3>
+      <p class="vh-way__body">
+        Speeches are stitched into people and legislation, so you can read one
+        member's whole record, or a bill's passage across every sitting day it
+        took — neither of which a document archive is arranged to answer.
       </p>
-      <a class="vh-link vh-meta" href="/bills">Bills →</a>
-      &nbsp;<a class="vh-link vh-meta" href="/speakers">Members →</a>
-      &nbsp;<a class="vh-link vh-meta" href="/sittings">Sittings →</a>
+      <div class="vh-way__links">
+        <a class="vh-link vh-meta" href="/bills">Bills →</a>
+        <a class="vh-link vh-meta" href="/speakers">Members →</a>
+        <a class="vh-link vh-meta" href="/sittings">Sittings →</a>
+      </div>
     </div>
 
-    <div class="vh-afford">
-      <div class="vh-afford__title">Point your AI at it</div>
-      <p class="vh-afford__body">
-        Connect Claude or ChatGPT and let it query the record directly, with
-        citations and the coverage window attached to every answer — rather than
+    <div class="vh-way">
+      <span class="vh-way__route">/mcp</span>
+      <h3 class="vh-way__title">Point your AI at it</h3>
+      <p class="vh-way__body">
+        Connect Claude or ChatGPT and let it query the record directly — with
+        citations and the coverage window attached to every answer, instead of
         guessing from memory.
       </p>
-      <a class="vh-link vh-meta" href="#connect">How to connect →</a>
+      <div class="vh-way__links">
+        <a class="vh-link vh-meta" href="#connect">How to connect →</a>
+      </div>
     </div>
 
   </div>

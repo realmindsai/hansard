@@ -155,3 +155,38 @@ class TestDebateKey:
         assert date_from_filename("something_else") is None
         assert date_from_filename("") is None
         assert date_from_filename(None) is None
+
+
+class TestAssetVersion:
+    """Stale-CSS guard (found when a homepage redesign rendered unstyled).
+
+    style.css was appended to repeatedly while base.html kept requesting
+    ?v=2, so browsers served a cached stylesheet from before the changes.
+    The version must follow the file's contents.
+    """
+
+    def test_version_is_derived_from_file_contents(self, tmp_path):
+        from web.app.assets import asset_version
+        f = tmp_path / "style.css"
+        f.write_text("a{}")
+        first = asset_version(f)
+        f.write_text("a{} b{}")
+        assert asset_version(f) != first
+
+    def test_same_contents_give_the_same_version(self, tmp_path):
+        from web.app.assets import asset_version
+        f = tmp_path / "style.css"
+        f.write_text("a{}")
+        assert asset_version(f) == asset_version(f)
+
+    def test_version_is_short_and_url_safe(self, tmp_path):
+        from web.app.assets import asset_version
+        f = tmp_path / "style.css"
+        f.write_text("a{}")
+        v = asset_version(f)
+        assert 6 <= len(v) <= 12
+        assert v.isalnum()
+
+    def test_missing_file_does_not_crash_the_page(self, tmp_path):
+        from web.app.assets import asset_version
+        assert asset_version(tmp_path / "nope.css")
