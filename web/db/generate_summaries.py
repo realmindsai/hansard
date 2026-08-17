@@ -9,7 +9,9 @@ so killing and resuming is safe.
 """
 import json
 import time
+import os
 import anthropic
+from pathlib import Path
 import psycopg2.extras
 
 MODEL = "claude-haiku-4-5-20251001"
@@ -70,11 +72,40 @@ def write_back(conn, speech_id: int, summary: str, quote: str) -> None:
     conn.commit()
 
 
+# The `llm` keystore is where this host actually holds the Anthropic key (the web
+# app reads it through the llm library). It is not exported to the environment,
+# so a bare anthropic.Anthropic() fails under systemd with "Could not resolve
+# authentication method". Resolve from the environment first, then fall back to
+# that keystore, so the scheduled refresh works without copying the secret into
+# a unit file.
+_LLM_KEYSTORE = Path.home() / ".config/io.datasette.llm/keys.json"
+
+
+def resolve_anthropic_key(keystore: Path | None = None) -> str | None:
+    """Return the Anthropic API key from the environment or the llm keystore."""
+    env = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
+    if env:
+        return env
+    path = Path(keystore) if keystore is not None else _LLM_KEYSTORE
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    key = (data.get("anthropic") or "").strip() if isinstance(data, dict) else ""
+    return key or None
+
+
 def run(batch_size: int = 100, rate_limit: float = 10.0,
         dry_run: bool = False, since: str | None = None) -> None:
     from web.app.db import get_conn
 
-    client = anthropic.Anthropic()
+    key = resolve_anthropic_key()
+    if not key:
+        raise SystemExit(
+            "No Anthropic API key. Set ANTHROPIC_API_KEY or add an 'anthropic' "
+            f"entry to {_LLM_KEYSTORE}."
+        )
+    client = anthropic.Anthropic(api_key=key)
     delay = 1.0 / rate_limit
 
     with get_conn() as conn:
