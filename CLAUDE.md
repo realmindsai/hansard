@@ -76,6 +76,61 @@ plus `shared_buffers=8 GB` double-cache), so forcing 1.2 GB of index into
 `shared_buffers` just pushed other pages out to swap. That memory pressure is
 still unaddressed and is a separate problem from search latency.
 
+### Two schema facts that are easy to get wrong
+
+**`speeches.filename` is per-SPEECH, not per sitting file.** Values look like
+`2026-07-29_259` — date plus position within the day. A debate is therefore
+**`(date, section_header)`**. Keying on filename means "one speech", which is
+exactly why the homepage feed showed the same speaker/bill/date twice and why
+`/debate/<filename>/<section>` rendered a single contribution while calling
+itself the debate. The route still takes a filename (so old links work) and
+recovers the date from its prefix via `display.date_from_filename`.
+
+**`speakers.name` is a canonical key, not a display name.** It is
+`hansard.names.canonical_key(speeches.speaker)` — apostrophes folded, trailing
+`(Party)` stripped, casefolded. Never join `lower(speeches.speaker) = speakers.name`;
+join **`speeches.speaker_key = speakers.name`**. Five queries did the former, which
+silently returns NULL party/electorate for every spelling variant. `speakers.display_name`
+holds the verbatim spelling for rendering — do **not** apply Jinja's `title` filter to a
+speaker name; the source already says "Bev McArthur", "Daniela De Martino",
+"Gabrielle de Vietri", and `| title` turns those into "Bev Mcarthur".
+
+Run `hansard rebuild-speakers` after any extraction — it recomputes `speaker_key`
+and rewrites `speakers` + `speaker_parties`. Spec:
+`web/db/migrations/003_speaker_identity.sql`.
+
+**Provenance columns:** `pdf_url` is the official Parliament PDF and resolves (verified
+HTTP 200). `external_url` is a search-session-scoped `isysquery/<uuid>` link and is
+**dead — 404 on every row**; never build a citation on it. `fetched_at` is populated
+per speech and is the real "last updated" source.
+
+## Corpus refresh (scheduled)
+
+```
+scripts/refresh_corpus.sh   extract -> rebuild-speakers -> embed -> generate-summaries
+web/hansard-refresh.timer   daily 04:00, Persistent, 20m jitter
+```
+
+Install on totoro:
+
+```bash
+sudo cp web/hansard-refresh.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now hansard-refresh.timer
+systemctl list-timers hansard-refresh.timer     # confirm it is armed
+sudo systemctl start hansard-refresh.service    # run once now
+journalctl -u hansard-refresh.service -n 50
+```
+
+Ordering is load-bearing: embeddings must not run before the day's speeches are
+committed, and speaker identities must be rebuilt before the web app joins on
+`speaker_key`. Summaries are deliberately non-fatal. The script uses a 21-day
+lookback rather than "since last date" because Hansard corrects proofs after first
+publication; re-reading is cheap (cached) and the upsert is keyed on date+position.
+
+**Before this existed the corpus went 4.5 months stale silently** — only the PDF
+mirror was scheduled. If `/about-data` shows a stale "record last updated", check
+`systemctl list-timers` first.
+
 ## Scraper (`download_hansard/`)
 
 Idempotent. Single entry point. Spec: `docs/superpowers/specs/2026-04-27-idempotent-hansard-download-design.md`.
@@ -118,9 +173,17 @@ hansard verify                                            # extraction_log summa
 
 ```bash
 bats tests/download_hansard/        # 31 tests covering the bash scraper
+uv run pytest tests/unit/           # ~89 pure-logic tests, no DB needed
 uv run pytest tests/extract/        # ~45 tests: extract package
 uv run pytest tests/web/            # web app tests (need live DB)
 ```
+
+`tests/e2e/test_ui.py` needs playwright, which is not installed — it errors on
+collection, so exclude it or install playwright:
+`uv run pytest tests/unit tests/web tests/extract tests/integration`.
+
+`tests/unit/` holds the display and identity logic (`names`, `display`, `feed`) as
+pure functions precisely so it runs without Postgres or the encoder.
 
 ### Running extract tests off-box
 
