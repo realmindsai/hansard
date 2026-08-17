@@ -497,3 +497,42 @@ def test_no_speaker_name_is_title_cased_into_wrongness(client, pg_conn):
         if mangled != name:
             assert str(escape(mangled)) not in resp.text, \
                 f"mis-cased {mangled!r} rendered instead of {name!r}"
+
+
+def test_members_url_serves_a_full_page_to_a_browser(client):
+    """hansard-419: /speakers returned a bare htmx fragment.
+
+    The nav and footer link to /speakers, so ordinary navigation landed on a
+    naked table — no doctype, no stylesheet, no masthead, no nav — rendered in
+    default browser styling.
+    """
+    resp = client.get("/speakers")
+    assert resp.status_code == 200
+    assert "<!DOCTYPE html>" in resp.text
+    assert "style.css" in resp.text
+    assert "vh-masthead" in resp.text
+    assert "vh-nav" in resp.text
+    # the table itself is still there
+    assert "vh-members-table" in resp.text
+
+
+def test_members_url_serves_a_fragment_to_htmx(client):
+    """The same URL must still return just the fragment for htmx swaps."""
+    resp = client.get("/speakers", headers={"HX-Request": "true"})
+    assert resp.status_code == 200
+    assert "<!DOCTYPE html>" not in resp.text
+    assert "vh-masthead" not in resp.text
+    assert "vh-members-table" in resp.text
+
+
+def test_members_page_marks_nav_active(client):
+    resp = client.get("/speakers")
+    assert "vh-nav__item--active" in resp.text
+
+
+def test_members_page_keeps_filters_and_sorting(client):
+    """Controls must be present on the full page, not only on the homepage."""
+    resp = client.get("/speakers")
+    assert "member-controls" in resp.text
+    assert "vh-sort" in resp.text
+    assert 'id="speaker-grid"' in resp.text

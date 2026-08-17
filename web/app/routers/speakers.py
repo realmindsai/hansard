@@ -195,11 +195,17 @@ def speakers_partial(
     limit = 1000 if all else DEFAULT_MEMBER_LIMIT
     speakers, total_matching, sort = _fetch_speakers(q, era=era, party=party,
                                                     limit=limit, sort=sort)
-    return templates.TemplateResponse(
-        request, "partials/speaker_cards.html",
-        context={"speakers": speakers, "total_matching": total_matching, "sort": sort,
-                 "compact_header": True, "active_nav": "members"}
-    )
+    context = {"speakers": speakers, "total_matching": total_matching, "sort": sort,
+               "compact_header": True, "active_nav": "members"}
+
+    # One URL, two representations. htmx swaps want just the table; a browser
+    # following the nav link needs a whole page. Returning the fragment to
+    # everyone meant "Members" landed on an unstyled table with no way back
+    # (hansard-419).
+    if request.headers.get("HX-Request"):
+        return templates.TemplateResponse(
+            request, "partials/speaker_cards.html", context=context)
+    return templates.TemplateResponse(request, "speakers.html", context=context)
 
 
 @router.get("/speaker/{name}", response_class=HTMLResponse)

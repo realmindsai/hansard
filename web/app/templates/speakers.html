@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Members — Victorian Hansard{% endblock %}
+{% block content %}
+{#
+  Full page for /speakers (hansard-419). The route used to return the bare
+  htmx fragment for every request, so the nav's "Members" link landed on a naked
+  table with no stylesheet, masthead or nav. The fragment is still what htmx
+  swaps in; this is what a browser gets.
+#}
+<div class="vh-container" style="padding-top:24px">
+
+  <div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:12px">
+    <div>
+      <div class="vh-eyebrow" style="color:var(--vh-ink)">Members of Parliament</div>
+      <div style="font-family:var(--vh-serif);font-style:italic;color:var(--vh-mute);font-size:14px;margin-top:4px">
+        Everyone who has spoken in the searchable record, ranked by speeches per
+        sitting day rather than raw totals.
+      </div>
+    </div>
+  </div>
+  <hr class="vh-rule--double">
+
+  <div style="margin-top:16px">
+    {% include "partials/member_controls.html" %}
+    <div id="speaker-grid">
+      {% include "partials/speaker_cards.html" %}
+    </div>
+  </div>
+
+  <p class="vh-meta" style="margin-top:24px">
+    Counts cover {{ coverage_sentence() | lower | replace('searchable record covers ', '') }}
+    <a href="/about-data" class="vh-link">About this data →</a>
+  </p>
+
+</div>
+{% endblock %}
