@@ -66,3 +66,12 @@ def _coverage_sentence():
 
 templates.env.globals["corpus"] = _corpus_stats
 templates.env.globals["coverage_sentence"] = _coverage_sentence
+
+def _mcp_endpoint():
+    """Public MCP URL. Taken from aiformat.SITE so the connect instructions and
+    the machine-readable citations can never name different hosts."""
+    from .aiformat import SITE
+    return f"{SITE}/mcp"
+
+
+templates.env.globals["mcp_endpoint"] = _mcp_endpoint()

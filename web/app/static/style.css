@@ -608,3 +608,77 @@ body {
   outline-offset: 2px;
 }
 .vh-copy svg { flex: none; }
+
+/* -------- Homepage affordances + connect-your-AI (hansard-7pk / a7e discovery)
+   The MCP server and machine-readable endpoints existed with nothing on the
+   site telling anyone so. -------- */
+.vh-affordances {
+  border: 1px solid var(--vh-rule);
+  border-radius: 6px;
+  background: var(--vh-card);
+  padding: 22px;
+  margin-bottom: 24px;
+}
+.vh-affordances__grid,
+.vh-connect__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--vh-rule);
+}
+.vh-afford__title {
+  font-family: var(--vh-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--vh-ink);
+  margin-bottom: 5px;
+}
+.vh-afford__body {
+  font-family: var(--vh-serif);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--vh-ink-2);
+  margin: 0 0 8px;
+}
+.vh-afford code {
+  font-family: var(--vh-mono);
+  font-size: 12px;
+  background: var(--vh-page);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.vh-connect { padding: 20px 0 4px; }
+.vh-connect__endpoint {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--vh-rule);
+  border-radius: 5px;
+  background: var(--vh-card);
+}
+.vh-connect__endpoint code {
+  font-family: var(--vh-mono);
+  font-size: 13px;
+  color: var(--vh-council);
+  word-break: break-all;
+}
+.vh-code {
+  font-family: var(--vh-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  background: var(--vh-ink);
+  color: var(--vh-white);
+  padding: 10px 12px;
+  border-radius: 5px;
+  overflow-x: auto;
+  margin: 0 0 8px;
+}
+.vh-code code { background: none; color: inherit; padding: 0; }
+.vh-connect__details { margin-top: 16px; font-family: var(--vh-sans); font-size: 13px; }
+.vh-connect__details summary { cursor: pointer; }

@@ -3,6 +3,8 @@
 {% block content %}
 <div class="vh-container" style="padding-top:20px">
 
+  {% include "partials/affordances.html" %}
+
   {#
     Ask sits above the feed: it is the feature that distinguishes this site, and
     it previously ran as a small strip below the fold (hansard-ux0). The coverage
@@ -139,6 +141,11 @@
   {% else %}
   <p class="vh-meta" style="padding:40px 0">No speeches loaded yet.</p>
   {% endif %}
+
+  <div style="margin-top:60px">
+    <hr class="vh-rule--double">
+    {% include "partials/connect.html" %}
+  </div>
 
   <div style="margin-top:60px">
     <hr class="vh-rule--double">

@@ -140,3 +140,53 @@ class TestCopyControls:
             pytest.skip("No bills")
         text = client.get(f"/bills/{bills[0]['slug']}").text
         assert "Copy this bill" in text
+
+
+class TestHomepageAffordances:
+    """The MCP server and machine-readable endpoints shipped with nothing on the
+    site telling anyone they existed."""
+
+    def test_home_says_what_the_site_is(self, client, pg_conn):
+        text = client.get("/").text
+        assert "What this is" in text
+        assert "searched by meaning" in text
+
+    def test_home_states_it_is_not_official(self, client, pg_conn):
+        """The relationship to the official Hansard must be explicit."""
+        import re
+        body = re.sub(r"\s+", " ", client.get("/").text)
+        assert "not</b> an official publication" in body or \
+               "not an official publication" in body
+        assert "official record is correct" in body
+
+    def test_home_explains_what_it_adds_over_the_official_record(self, client, pg_conn):
+        text = client.get("/").text
+        assert "matches words" in text          # official
+        assert "matches ideas" in text          # this site
+
+    def test_home_advertises_the_mcp_endpoint(self, client, pg_conn):
+        text = client.get("/").text
+        assert "/mcp" in text
+        assert "Model Context Protocol" in text
+
+    def test_home_gives_a_claude_command(self, client, pg_conn):
+        assert "claude mcp add --transport http" in client.get("/").text
+
+    def test_home_mentions_chatgpt_with_its_caveat(self, client, pg_conn):
+        """Do not promise a path that may not work: state the search/fetch limit."""
+        text = client.get("/").text
+        assert "ChatGPT" in text
+        assert "deep research" in text
+        assert "search_hansard" in text
+
+    def test_home_links_the_plain_http_alternative(self, client, pg_conn):
+        text = client.get("/").text
+        assert "format=md" in text
+        assert "/llms.txt" in text
+
+    def test_endpoint_shown_matches_the_real_one(self, client, pg_conn):
+        from web.app.aiformat import SITE
+        assert f"{SITE}/mcp" in client.get("/").text
+
+    def test_read_only_and_no_key_is_stated(self, client, pg_conn):
+        assert "No account, no key" in client.get("/").text
