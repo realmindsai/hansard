@@ -205,7 +205,7 @@ Read by `web/app/config.py` (pydantic-settings, `HANSARD_` prefix):
 | Var | Notes |
 |---|---|
 | `HANSARD_LLM_MODEL` | `anthropic/claude-haiku-4-5-20251001`. Switched off OpenAI 2026-08-18 when that account hit `credit_balance_exhausted` and every `/ask` answer became a 429 dump. Auth comes from the `anthropic` key already in the `llm` keystore on totoro — no env var needed. |
-| `HANSARD_SLACK_WEBHOOK_URL` | Ops alerts for `/ask` failures. **Empty = alerting disabled** (best-effort, never breaks a response). Currently unset in prod. |
+| `HANSARD_SLACK_WEBHOOK_URL` | Ops alerts for `/ask` failures and refresh-stage failures. **Empty = alerting disabled** (best-effort, never breaks a response). Configured in prod 2026-08-18. Source of truth is 1Password: `op read "op://RMAI_Tools/Slack Bot - RMAI/Webhook URL - rmai-service-health"`. Do not paste it into a unit file or commit it; `web/.env` is mode 600 and gitignored. |
 | `HANSARD_PG_DSN`, `HANSARD_EMBED_URL`, `HANSARD_EMBED_MODEL`, `HANSARD_DEBUG` | See `config.py` for defaults. |
 
 `/ask` never renders a provider exception to the page — `routers/rag.py` logs the
