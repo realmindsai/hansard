@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse
 from ..db import get_conn
 from ..templates_config import templates
 from ..constants import ERAS
+from hansard.names import canonical_key
 import psycopg2.extras
 
 router = APIRouter()
@@ -18,8 +19,10 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
     params: list = []
 
     if q:
-        where_parts.append("name ILIKE %s")
-        params.append(f"%{q}%")
+        # Match either the canonical key or the display spelling, so searching
+        # "O’Keeffe" with a curly apostrophe still finds the member.
+        where_parts.append("(name ILIKE %s OR display_name ILIKE %s)")
+        params.extend([f"%{q}%", f"%{q}%"])
 
     # Era filter: speakers whose activity overlaps the era date range
     if era:
@@ -45,30 +48,40 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(f"""
-                SELECT name, first_seen, last_seen, speech_count, party
+                SELECT name, display_name, first_seen, last_seen, speech_count, party,
+                       sitting_days, speeches_per_sitting_day
                 FROM speakers {where}
-                ORDER BY speech_count DESC LIMIT %s
+                ORDER BY speeches_per_sitting_day DESC NULLS LAST, speech_count DESC
+                LIMIT %s
             """, params)
             speakers = [dict(r) for r in cur.fetchall()]
 
             # Sparklines — always all-time, independent of era/party filter
             cur.execute("""
-                SELECT lower(speaker) AS spk,
+                SELECT speaker AS spk,
                        EXTRACT(year FROM date::date)::int AS yr,
                        COUNT(*) AS n
                 FROM speeches
                 WHERE date IS NOT NULL AND date <> ''
-                GROUP BY lower(speaker), yr
-                ORDER BY lower(speaker), yr
+                GROUP BY speaker, yr
+                ORDER BY speaker, yr
             """)
             sparkline_rows = cur.fetchall()
 
-    sparklines: dict[str, list[tuple[int, int]]] = {}
+    # Key sparklines on the SAME canonical key the speakers table uses. Keying on
+    # raw lower(speaker) silently produced empty activity columns for every
+    # member whose name has a spelling variant, because the keys never matched.
+    sparklines: dict[str, dict[int, int]] = {}
     for row in sparkline_rows:
-        sparklines.setdefault(row["spk"], []).append((row["yr"], row["n"]))
+        key = canonical_key(row["spk"])
+        if not key:
+            continue
+        by_year = sparklines.setdefault(key, {})
+        by_year[row["yr"]] = by_year.get(row["yr"], 0) + row["n"]
 
     for s in speakers:
-        s["sparkline"] = sparklines.get(s["name"].lower(), [])
+        by_year = sparklines.get(s["name"], {})
+        s["sparkline"] = sorted(by_year.items())
 
     return speakers
 
@@ -103,7 +116,7 @@ def _fetch_featured(limit: int = 3, since: str = "all") -> list[dict]:
                        s.page_header, s.filename, s.page_no, s.label,
                        sp.party, sp.electorate, s.summary, s.representative_quote
                 FROM speeches s
-                LEFT JOIN speakers sp ON lower(s.speaker) = sp.name
+                LEFT JOIN speakers sp ON s.speaker_key = sp.name
                 WHERE s.date = (
                     SELECT MAX(date) FROM speeches
                     WHERE speaker IS NOT NULL AND LENGTH(text) > 200
@@ -152,25 +165,26 @@ def speaker_profile(request: Request, name: str, page: int = Query(default=1)):
     offset = (page - 1) * page_size
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("SELECT * FROM speakers WHERE name = %s", [name.lower()])
+            key = canonical_key(name)
+            cur.execute("SELECT * FROM speakers WHERE name = %s", [key])
             speaker = cur.fetchone()
             if not speaker:
                 from fastapi import HTTPException
                 raise HTTPException(404, "Speaker not found")
             cur.execute("""
                 SELECT id, text, date, section_header, filename, page_no
-                FROM speeches WHERE lower(speaker) = %s
+                FROM speeches WHERE speaker_key = %s
                 ORDER BY date DESC NULLS LAST, sequence_id
                 LIMIT %s OFFSET %s
-            """, [name.lower(), page_size, offset])
+            """, [key, page_size, offset])
             speeches = [dict(r) for r in cur.fetchall()]
 
             # Chamber — most common page_header for this speaker
             cur.execute("""
                 SELECT page_header FROM speeches
-                WHERE lower(speaker) = %s AND page_header IS NOT NULL
+                WHERE speaker_key = %s AND page_header IS NOT NULL
                 GROUP BY page_header ORDER BY COUNT(*) DESC LIMIT 1
-            """, [name.lower()])
+            """, [key])
             ph_row = cur.fetchone()
             ph = (ph_row["page_header"] if ph_row else "") or ""
             chamber = "council" if "council" in ph.lower() else "assembly"
@@ -178,8 +192,8 @@ def speaker_profile(request: Request, name: str, page: int = Query(default=1)):
             # Debate count — unique (filename, section_header) pairs
             cur.execute("""
                 SELECT COUNT(DISTINCT (filename, section_header)) AS debate_count
-                FROM speeches WHERE lower(speaker) = %s
-            """, [name.lower()])
+                FROM speeches WHERE speaker_key = %s
+            """, [key])
             debate_count_row = cur.fetchone()
             debate_count = debate_count_row["debate_count"] if debate_count_row else 0
 

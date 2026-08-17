@@ -161,38 +161,76 @@ def pending_dates(conn, *, since: date_t, until: date_t) -> List[date_t]:
         return [row[0] for row in cur.fetchall()]
 
 
-_REBUILD_SPEAKERS_SQL = """
-TRUNCATE speakers;
-INSERT INTO speakers (name, formal_name, party, electorate, houses,
-                     first_seen, last_seen, speech_count)
+# One row per (raw spelling, party code). Grouping is deliberately left RAW here
+# — collapsing spelling variants is done in Python by hansard.names.merge_speakers,
+# where it is unit-tested and where the party timeline is built at the same time.
+# Doing it in SQL previously grouped on lower(trim(speaker)), which made every
+# spelling variant a separate person; see web/db/migrations/003_speaker_identity.sql.
+_SPEAKER_VARIANTS_SQL = """
 SELECT
-    lower(trim(speaker)) AS name,
-    -- pick the most recent formal_name observed
-    (array_agg(speaker_formal ORDER BY date DESC NULLS LAST)
-        FILTER (WHERE speaker_formal IS NOT NULL AND speaker_formal <> ''))[1] AS formal_name,
-    -- mode of party
-    (array_agg(speaker_party ORDER BY date DESC NULLS LAST)
-        FILTER (WHERE speaker_party IS NOT NULL AND speaker_party <> ''))[1] AS party,
-    (array_agg(speaker_electorate ORDER BY date DESC NULLS LAST)
-        FILTER (WHERE speaker_electorate IS NOT NULL AND speaker_electorate <> ''))[1] AS electorate,
-    array_agg(DISTINCT house) FILTER (WHERE house IS NOT NULL AND house <> '') AS houses,
+    trim(speaker)                AS speaker,
+    nullif(trim(coalesce(speaker_party, '')), '')      AS party,
+    nullif(trim(coalesce(speaker_electorate, '')), '') AS electorate,
+    nullif(trim(coalesce(house, '')), '')              AS house,
     min(date) AS first_seen,
     max(date) AS last_seen,
-    count(*) AS speech_count
+    count(*)  AS n
 FROM speeches
 WHERE source_method = 'api'
   AND speaker IS NOT NULL AND trim(speaker) <> ''
-GROUP BY lower(trim(speaker));
+GROUP BY 1, 2, 3, 4;
+"""
+
+# Distinct (speaker, sitting day) pairs — the denominator for the per-sitting-day
+# rate. Folded onto the canonical key in Python so one day spoken under two
+# spellings counts once.
+_SITTING_DAYS_SQL = """
+SELECT trim(speaker) AS speaker, date
+FROM speeches
+WHERE source_method = 'api'
+  AND speaker IS NOT NULL AND trim(speaker) <> ''
+  AND date IS NOT NULL AND date <> ''
+GROUP BY 1, 2;
+"""
+
+_INSERT_SPEAKER_SQL = """
+INSERT INTO speakers (name, display_name, party, electorate, houses,
+                      first_seen, last_seen, speech_count,
+                      sitting_days, speeches_per_sitting_day)
+VALUES (%(name)s, %(display_name)s, %(party)s, %(electorate)s, %(houses)s,
+        %(first_seen)s, %(last_seen)s, %(speech_count)s,
+        %(sitting_days)s, %(speeches_per_sitting_day)s);
+"""
+
+_INSERT_PARTY_SQL = """
+INSERT INTO speaker_parties (name, party, first_seen, last_seen, speech_count)
+VALUES (%(name)s, %(party)s, %(first_seen)s, %(last_seen)s, %(speech_count)s);
 """
 
 
 def rebuild_speakers(conn) -> int:
-    """Wipe and rebuild the speakers table from speeches aggregation. Returns row count.
+    """Wipe and rebuild speakers + speaker_parties from speeches. Returns row count.
 
-    Does NOT commit. The caller owns the transaction boundary.
+    Spelling variants of one member are merged onto a canonical key and the party
+    history is written to speaker_parties. Does NOT commit — the caller owns the
+    transaction boundary.
     """
+    from hansard.names import merge_speakers
+
     with conn.cursor() as cur:
-        cur.execute(_REBUILD_SPEAKERS_SQL)
-        cur.execute("SELECT count(*) FROM speakers")
-        n = cur.fetchone()[0]
-    return n
+        cur.execute(_SPEAKER_VARIANTS_SQL)
+        columns = [d[0] for d in cur.description]
+        rows = [dict(zip(columns, r)) for r in cur.fetchall()]
+
+        cur.execute(_SITTING_DAYS_SQL)
+        sitting_rows = cur.fetchall()
+
+        speakers, parties = merge_speakers(rows, sitting_rows=sitting_rows)
+
+        cur.execute("TRUNCATE speakers;")
+        cur.execute("TRUNCATE speaker_parties;")
+        for s in speakers:
+            cur.execute(_INSERT_SPEAKER_SQL, s)
+        for p in parties:
+            cur.execute(_INSERT_PARTY_SQL, p)
+    return len(speakers)

@@ -156,5 +156,53 @@ def generate_summaries_cmd(batch_size, rate_limit, since, dry_run):
     run(batch_size=batch_size, rate_limit=rate_limit, since=since, dry_run=dry_run)
 
 
+@cli.command("rebuild-speakers")
+@click.pass_context
+def rebuild_speakers_cmd(ctx):
+    """Recompute speeches.speaker_key, then rebuild speakers + speaker_parties.
+
+    Run after any extraction. Merges spelling variants of one member onto a
+    canonical identity and rewrites the party timeline (see hansard.names).
+    """
+    import psycopg2
+    from hansard.names import canonical_key
+    from hansard.extract.store import rebuild_speakers
+
+    dsn = os.environ.get(
+        "HANSARD_PG_DSN",
+        "host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev",
+    )
+    conn = psycopg2.connect(dsn)
+    try:
+        with conn.cursor() as cur:
+            # One UPDATE per distinct raw spelling (~200), not per speech row.
+            cur.execute("""
+                SELECT DISTINCT trim(speaker) FROM speeches
+                WHERE speaker IS NOT NULL AND trim(speaker) <> ''
+            """)
+            raw_names = [r[0] for r in cur.fetchall()]
+            updated = 0
+            for raw in raw_names:
+                cur.execute(
+                    "UPDATE speeches SET speaker_key = %s "
+                    "WHERE trim(speaker) = %s AND speaker_key IS DISTINCT FROM %s",
+                    [canonical_key(raw), raw, canonical_key(raw)],
+                )
+                updated += cur.rowcount
+        click.echo(f"speaker_key: {len(raw_names)} spellings, {updated} speech rows updated")
+
+        n = rebuild_speakers(conn)
+        conn.commit()
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM speaker_parties")
+            n_parties = cur.fetchone()[0]
+        click.echo(f"speakers: {n} canonical members, {n_parties} party-timeline rows")
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 if __name__ == "__main__":
     cli()

@@ -84,7 +84,7 @@ def hybrid_search(
     # party — dedicated JOIN alias "spf" to avoid collision with sp2
     party_join = ""
     if party:
-        party_join = "LEFT JOIN speakers spf ON lower(s.speaker) = spf.name"
+        party_join = "LEFT JOIN speakers spf ON s.speaker_key = spf.name"
         speech_where_parts.append("spf.party = ANY(%(party_filter)s)")
         params["party_filter"] = party
 
@@ -119,7 +119,7 @@ def hybrid_search(
                 ) AS snippet
             FROM fts
             LEFT JOIN speeches s ON s.id = fts.speech_id
-            LEFT JOIN speakers sp2 ON lower(s.speaker) = sp2.name
+            LEFT JOIN speakers sp2 ON s.speaker_key = sp2.name
             {party_join}
             {speech_where}
             ORDER BY rrf_score DESC
@@ -170,7 +170,7 @@ def hybrid_search(
                 NULL AS snippet
             FROM rrf
             LEFT JOIN speeches s ON s.id = rrf.speech_id
-            LEFT JOIN speakers sp2 ON lower(s.speaker) = sp2.name
+            LEFT JOIN speakers sp2 ON s.speaker_key = sp2.name
             {party_join}
             {speech_where}
             ORDER BY rrf_score DESC

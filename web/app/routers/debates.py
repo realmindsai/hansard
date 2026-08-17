@@ -18,7 +18,7 @@ def debate_view(request: Request, filename: str, section: str):
                 SELECT s.speaker, s.text, s.date, s.page_no, s.sequence_id,
                        s.page_header, sp.party, sp.electorate
                 FROM speeches s
-                LEFT JOIN speakers sp ON lower(s.speaker) = sp.name
+                LEFT JOIN speakers sp ON s.speaker_key = sp.name
                 WHERE s.filename = %s AND s.section_header = %s
                 ORDER BY s.sequence_id
             """, [filename, section])

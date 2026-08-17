@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}{{ speaker.name|title }} — Victorian Hansard{% endblock %}
+{% block title %}{{ speaker.display_name or speaker.name }} — Victorian Hansard{% endblock %}
 {% block content %}
 <div class="vh-container" style="padding-top:28px">
 
   <div style="font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-bottom:12px">
     <a href="/" class="vh-link">Home</a> <span style="color:var(--vh-rule)">›</span>
     <a href="/speakers" class="vh-link">Members</a> <span style="color:var(--vh-rule)">›</span>
-    {{ speaker.name|title }}
+    {{ speaker.display_name or speaker.name }}
   </div>
 
   <div style="display:flex;gap:14px;align-items:center;margin-bottom:6px">
@@ -17,7 +17,7 @@
       {% if chamber == 'council' %}Legislative Council{% else %}Legislative Assembly{% endif %}
     </span>
   </div>
-  <h1 class="vh-display" style="margin:0 0 4px">{{ speaker.name|title }}</h1>
+  <h1 class="vh-display" style="margin:0 0 4px">{{ speaker.display_name or speaker.name }}</h1>
   {% if speaker.electorate %}
   <div class="vh-meta" style="margin-bottom:6px">{{ speaker.electorate }}</div>
   {% endif %}

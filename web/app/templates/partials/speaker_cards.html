@@ -11,7 +11,7 @@
   <tbody>
   {% for s in speakers %}
   <tr>
-    <td><a class="vh-link" href="/speaker/{{ s.name | urlencode }}">{{ s.name | title }}</a></td>
+    <td><a class="vh-link" href="/speaker/{{ s.name | urlencode }}">{{ s.display_name or s.name }}</a></td>
     <td>{% if s.party %}<span class="vh-party vh-party--{{ s.party }}">{{ s.party }}</span>{% endif %}</td>
     <td class="vh-mono" style="font-size:11px">
       {{ (s.first_seen or '?')[:4] }}–{{ (s.last_seen or '?')[:4] }}
