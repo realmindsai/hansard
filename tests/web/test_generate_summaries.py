@@ -31,25 +31,39 @@ def test_parse_extra_keys_ignored():
 
 
 def test_resume_skips_populated_rows(pg_conn):
-    """fetch_batch returns only rows WHERE summary IS NULL.
+    """fetch_batch must exclude rows that already have a summary.
 
-    It selects id/speaker/text/date and deliberately does not return `summary`,
-    so this checks the returned ids against the table. The previous version
-    asserted row["summary"] is None, which would KeyError the moment any
-    unsummarised row existed — it only passed while the batch came back empty.
+    Uses two controlled fixture rows rather than sampling the real table: the
+    scheduled refresh writes summaries continuously, so a test that read live
+    rows and then re-checked them raced against the summariser and failed
+    intermittently. (The version before that asserted row["summary"], a key
+    fetch_batch never returns, and only passed while the batch came back empty.)
     """
     from web.db.generate_summaries import fetch_batch
-    rows = fetch_batch(pg_conn, batch_size=5)
-    if not rows:
-        pytest.skip("every speech already has a summary")
-    ids = [r["id"] for r in rows]
-    with pg_conn.cursor() as cur:
-        cur.execute(
-            "SELECT count(*) FROM speeches WHERE id = ANY(%s) AND summary IS NOT NULL",
-            [ids],
-        )
-        already_summarised = cur.fetchone()[0]
-    assert already_summarised == 0
+    import psycopg2.extras
+
+    ids = {}
+    with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        for label, summary in (("_test_unsummarised", None), ("_test_summarised", "done")):
+            cur.execute("""
+                INSERT INTO speeches (speaker, text, date, section_header, filename,
+                                      sequence_id, source_method, summary)
+                VALUES (%s, %s, '2999-01-01', '_test', '_test.pdf', -1, 'legacy', %s)
+                RETURNING id
+            """, [label, "x" * 200, summary])
+            ids[label] = cur.fetchone()["id"]
+    pg_conn.commit()
+
+    try:
+        # date '2999-01-01' sorts first under ORDER BY date DESC, so both
+        # fixtures land in the first batch regardless of corpus size.
+        batch_ids = {r["id"] for r in fetch_batch(pg_conn, batch_size=50)}
+        assert ids["_test_unsummarised"] in batch_ids
+        assert ids["_test_summarised"] not in batch_ids
+    finally:
+        with pg_conn.cursor() as cur:
+            cur.execute("DELETE FROM speeches WHERE id = ANY(%s)", [list(ids.values())])
+        pg_conn.commit()
 
 
 def test_write_back_updates_row(pg_conn):

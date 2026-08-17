@@ -510,3 +510,37 @@ body {
   color: var(--vh-white);
   border-color: var(--vh-ink);
 }
+
+/* -------- Sittings index (hansard-cbi) — browse by the day Parliament sat.
+   Replaces the "Coming soon." stub. -------- */
+.vh-sitting-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+.vh-sitting-card {
+  display: block;
+  padding: 12px 14px;
+  border: 1px solid var(--vh-rule);
+  border-radius: 5px;
+  background: var(--vh-card);
+  text-decoration: none;
+  color: inherit;
+}
+.vh-sitting-card:hover {
+  border-color: var(--vh-ink);
+  background: var(--vh-white);
+}
+.vh-sitting-card__date {
+  font-family: var(--vh-serif);
+  font-size: 16px;
+  font-weight: 600;
+}
+.vh-sitting-card__meta,
+.vh-sitting-card__stats {
+  font-family: var(--vh-sans);
+  font-size: 11px;
+  color: var(--vh-mute);
+  margin-top: 2px;
+}
+.vh-sitting-card__houses { margin-top: 8px; display: flex; gap: 4px; }

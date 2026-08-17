@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ label }} — Victorian Hansard{% endblock %}
+{% block content %}
+<div class="vh-container" style="padding-top:24px">
+
+  <div style="font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-bottom:16px">
+    <a href="/sittings" class="vh-link">Sittings</a>
+    <span style="color:var(--vh-rule)">&#8250;</span>
+    <span>{{ label }}</span>
+  </div>
+
+  <div class="vh-eyebrow" style="color:var(--vh-ink)">{{ weekday }}</div>
+  <h1 class="vh-display" style="margin:6px 0 10px">{{ label }}</h1>
+  <p class="vh-meta">
+    {{ debates | length }} debate{{ '' if debates|length == 1 else 's' }}
+    {% if official_pdf %}
+    <span style="color:var(--vh-rule)">·</span>
+    <a href="{{ official_pdf }}" class="vh-link" target="_blank" rel="noopener">
+      Official PDF for this sitting &#8599;
+    </a>
+    {% endif %}
+  </p>
+
+  <hr class="vh-rule--double" style="margin-top:14px">
+
+  {# Busiest debate first — the same ordering the homepage feed uses, so the
+     day's substantive business leads rather than the adjournment items. #}
+  <table class="vh-members-table" style="margin-top:18px">
+    <thead>
+      <tr>
+        <th>Debate</th>
+        <th>House</th>
+        <th style="text-align:right">Members</th>
+        <th style="text-align:right">Contributions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in debates %}
+      <tr>
+        <td>
+          {% set safe_section = d.section_header | replace('/', '|') | urlencode %}
+          <a class="vh-link"
+             href="/debate/{{ (d.filename or '') | urlencode }}/{{ safe_section }}">
+            {{ (d.debate_title or d.section_header) | bill_title }}
+          </a>
+        </td>
+        <td>
+          {% if d.house %}
+          <span class="vh-chip {% if 'Council' in d.house %}vh-chip--council{% else %}vh-chip--assembly{% endif %}"
+                style="font-size:10px">{{ 'LC' if 'Council' in d.house else 'LA' }}</span>
+          {% endif %}
+        </td>
+        <td style="text-align:right;font-family:var(--vh-mono);font-size:12px">{{ d.speakers }}</td>
+        <td style="text-align:right;font-family:var(--vh-mono);font-size:12px">{{ d.contributions }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="vh-meta">No debates recorded for this date.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+</div>
+{% endblock %}

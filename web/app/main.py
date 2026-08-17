@@ -73,9 +73,53 @@ def bills():
     return _COMING_SOON.format(title="Topics &amp; Bills")
 
 @app.get("/sittings", response_class=HTMLResponse)
-def sittings():
-    return _COMING_SOON.format(title="Sittings")
+def sittings_index(request: Request):
+    """Browse the corpus by sitting day (hansard-cbi).
 
-@app.get("/reading-room", response_class=HTMLResponse)
-def reading_room():
-    return _COMING_SOON.format(title="Reading Room")
+    Search answers "what was said about X"; this answers "what happened on a
+    given day", which search cannot — you cannot search a date and get the
+    day's business.
+    """
+    from web.app.templates_config import templates
+    from web.app.db import get_conn
+    from web.app.sittings import fetch_sitting_days, group_by_period
+
+    with get_conn() as conn:
+        days = fetch_sitting_days(conn)
+    return templates.TemplateResponse(request, "sittings.html", context={
+        "years": group_by_period(days),
+        "active_nav": "sittings",
+        "compact_header": True,
+    })
+
+
+@app.get("/sittings/{sitting_date}", response_class=HTMLResponse)
+def sitting_day(request: Request, sitting_date: str):
+    """One sitting day's business, busiest debate first."""
+    import datetime as _dt
+    from fastapi import HTTPException
+    from web.app.templates_config import templates
+    from web.app.db import get_conn
+    from web.app.display import human_date
+    from web.app.sittings import fetch_day
+
+    try:
+        parsed = _dt.date.fromisoformat(sitting_date)
+    except ValueError:
+        raise HTTPException(404, "Not a sitting date")
+
+    with get_conn() as conn:
+        debates = fetch_day(conn, sitting_date)
+    if not debates:
+        raise HTTPException(404, f"No sitting recorded for {sitting_date}")
+
+    official = next((d["pdf_url"] for d in debates if d.get("pdf_url")), None)
+    return templates.TemplateResponse(request, "sitting_day.html", context={
+        "debates": debates,
+        "label": human_date(sitting_date),
+        "weekday": parsed.strftime("%A"),
+        "official_pdf": official,
+        "active_nav": "sittings",
+        "compact_header": True,
+    })
+

@@ -399,16 +399,21 @@ def test_bills_route_returns_200():
     assert "Coming soon" in resp.text
 
 
-def test_sittings_route_returns_200():
+def test_sittings_route_is_no_longer_a_stub():
+    """hansard-cbi: /sittings was a 'Coming soon.' page that dropped the site
+    chrome entirely. It is now a real index of every sitting day."""
     resp = client.get("/sittings")
     assert resp.status_code == 200
-    assert "Coming soon" in resp.text
+    assert "Coming soon" not in resp.text
+    assert "vh-masthead" in resp.text
 
 
-def test_reading_room_route_returns_200():
-    resp = client.get("/reading-room")
-    assert resp.status_code == 200
-    assert "Coming soon" in resp.text
+def test_reading_room_is_gone():
+    """Dropped (hansard-cbi): it had no definition anyone could state, and a nav
+    item that leads to "Coming soon" costs more than the unbuilt feature is
+    worth on a site whose value proposition is trustworthiness."""
+    assert client.get("/reading-room").status_code == 404
+    assert "Reading room" not in client.get("/").text
 
 
 def test_nav_has_sittings_link(client):
@@ -536,3 +541,34 @@ def test_members_page_keeps_filters_and_sorting(client):
     assert "member-controls" in resp.text
     assert "vh-sort" in resp.text
     assert 'id="speaker-grid"' in resp.text
+
+
+def test_sittings_index_renders(client, pg_conn):
+    """hansard-cbi: replaced the 'Coming soon.' stub with a real index."""
+    resp = client.get("/sittings")
+    assert resp.status_code == 200
+    assert "<!DOCTYPE html>" in resp.text          # a real page, not a bare stub
+    assert "vh-masthead" in resp.text
+    assert "Coming soon" not in resp.text
+    assert "vh-sitting-card" in resp.text or "No sitting days" in resp.text
+
+
+def test_sitting_day_page_lists_that_days_debates(client, pg_conn):
+    with pg_conn.cursor() as cur:
+        cur.execute("SELECT max(date) FROM speeches WHERE date <> ''")
+        latest = cur.fetchone()[0]
+    if not latest:
+        pytest.skip("No speeches loaded")
+    resp = client.get(f"/sittings/{latest}")
+    assert resp.status_code == 200
+    assert "vh-members-table" in resp.text
+    # The day label is prose, not the ISO string (hansard-r2g).
+    assert latest not in resp.text.split("</head>")[-1] or "Official PDF" in resp.text
+
+
+def test_sitting_day_rejects_a_non_date(client):
+    assert client.get("/sittings/not-a-date").status_code == 404
+
+
+def test_sitting_day_404s_for_a_non_sitting_date(client, pg_conn):
+    assert client.get("/sittings/1900-01-01").status_code == 404

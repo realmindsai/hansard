@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Sittings — Victorian Hansard{% endblock %}
+{% block content %}
+<div class="vh-container" style="padding-top:24px">
+
+  <div class="vh-eyebrow" style="color:var(--vh-ink)">Sittings</div>
+  <h1 class="vh-display" style="margin:6px 0 10px">Every day Parliament sat</h1>
+  <p class="vh-lede" style="max-width:60ch">
+    Search answers “what was said about X”. This answers “what happened on a
+    given day” — the business of each sitting, in the order the house took it.
+  </p>
+  <p class="vh-meta">{{ coverage_sentence() }}</p>
+
+  <hr class="vh-rule--double" style="margin-top:18px">
+
+  {% for year in years %}
+  <section style="margin-top:28px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--vh-ink);padding-bottom:6px">
+      <h2 class="vh-h2" style="margin:0">{{ year.year }}</h2>
+      <span class="vh-meta">
+        {{ year.sitting_days }} sitting day{{ '' if year.sitting_days == 1 else 's' }}
+        · {{ year.speeches | thousands }} speeches
+      </span>
+    </div>
+
+    {% for month in year.months %}
+    <div style="margin-top:16px">
+      <div class="vh-eyebrow" style="color:var(--vh-council);margin-bottom:8px">
+        {{ month.label }}
+        <span style="color:var(--vh-mute);font-weight:400">
+          — {{ month.sitting_days }} day{{ '' if month.sitting_days == 1 else 's' }}
+        </span>
+      </div>
+      <div class="vh-sitting-grid">
+        {% for d in month.days %}
+        <a class="vh-sitting-card" href="/sittings/{{ d.date }}">
+          <div class="vh-sitting-card__date">{{ d.label }}</div>
+          <div class="vh-sitting-card__meta">{{ d.weekday }}</div>
+          <div class="vh-sitting-card__stats">
+            {{ d.debates }} debate{{ '' if d.debates == 1 else 's' }}
+            · {{ d.speakers }} member{{ '' if d.speakers == 1 else 's' }}
+          </div>
+          <div class="vh-sitting-card__houses">
+            {% for h in d.houses %}
+            <span class="vh-chip {% if 'Council' in h %}vh-chip--council{% else %}vh-chip--assembly{% endif %}"
+                  style="font-size:10px">{{ 'LC' if 'Council' in h else 'LA' }}</span>
+            {% endfor %}
+          </div>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% else %}
+  <p class="vh-meta" style="padding:40px 0">No sitting days in the corpus yet.</p>
+  {% endfor %}
+
+</div>
+{% endblock %}
