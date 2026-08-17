@@ -1,0 +1,18 @@
+[Unit]
+Description=Daily Hansard corpus refresh
+# A timer rather than cron so failures land in journalctl and `systemctl
+# list-timers` shows whether the corpus is actually being advanced — the previous
+# arrangement failed silently by simply not existing.
+
+[Timer]
+# Daily, after the Sunday 02:00 PDF mirror. Parliament sits in blocks, so most
+# runs find nothing new and cost a couple of API probes; the point is that a
+# sitting day is never left unindexed for months.
+OnCalendar=*-*-* 04:00:00
+# Catch up after a reboot or a machine that was asleep at 04:00.
+Persistent=true
+# Avoid hitting the Parliament API at a predictable instant.
+RandomizedDelaySec=20m
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,27 @@
+[Unit]
+# Advances the searchable corpus (hansard-hw9). Before this existed, only the PDF
+# mirror was scheduled and the corpus went four months stale without any signal.
+Description=Hansard corpus refresh (extract, speakers, embed, summarise)
+After=network-online.target postgresql@17-main.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=dewoller
+WorkingDirectory=/tank/code/hansard
+ExecStart=/tank/code/hansard/scripts/refresh_corpus.sh
+
+# A sitting-day batch plus embeddings can legitimately take a while; kill it well
+# before the next daily firing rather than letting two runs overlap.
+TimeoutStartSec=6h
+
+Environment="HANSARD_PG_DSN=host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev"
+Environment="HANSARD_CACHE_DIR=/tank/code/hansard/hansard_cache"
+
+# The script alerts Slack itself with the failing stage; this is the backstop for
+# a failure before the script's own handler is reachable.
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
