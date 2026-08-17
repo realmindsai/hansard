@@ -45,9 +45,11 @@
           </a>
         </td>
         <td>
+          {# Words, not LA/LC: the codes were never explained anywhere on the
+             site, and a table cell has room for them (hansard-vg7). #}
           {% if d.house %}
           <span class="vh-chip {% if 'Council' in d.house %}vh-chip--council{% else %}vh-chip--assembly{% endif %}"
-                style="font-size:10px">{{ 'LC' if 'Council' in d.house else 'LA' }}</span>
+                style="font-size:10px">{{ 'Council' if 'Council' in d.house else 'Assembly' }}</span>
           {% endif %}
         </td>
         <td style="text-align:right;font-family:var(--vh-mono);font-size:12px">{{ d.speakers }}</td>

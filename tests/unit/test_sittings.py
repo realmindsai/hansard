@@ -105,3 +105,45 @@ class TestHouseChips:
 
     def test_no_houses_at_all(self):
         assert day("2026-08-13", houses=()).chambers == []
+
+
+class TestChamberNote:
+    """hansard-vg7: replace the LA/LC badges with an inverted signal.
+
+    Measured on the live page: 334 of 370 cards showed exactly 'LA LC'. Two
+    badges repeated on nine cards in ten is noise that distinguishes almost
+    nothing — and it read as accidental duplication. The informative case is the
+    36 days when only ONE house sat, so say that in words and show nothing
+    otherwise. Spelling it out also removes the need for a legend.
+    """
+
+    def test_both_houses_is_the_norm_and_gets_no_note(self):
+        d = day("2026-08-13", houses=("Legislative Assembly", "Legislative Council"))
+        assert d.chamber_note is None
+
+    def test_council_only_is_stated_in_words(self):
+        d = day("2026-08-14", houses=("Legislative Council",))
+        assert d.chamber_note == "Council only"
+
+    def test_assembly_only_is_stated_in_words(self):
+        d = day("2026-08-14", houses=("Legislative Assembly",))
+        assert d.chamber_note == "Assembly only"
+
+    def test_blank_house_does_not_create_a_false_single_house_note(self):
+        """A blank alongside a real chamber must not look like 'both sat'."""
+        d = day("2026-08-14", houses=("", "Legislative Council"))
+        assert d.chamber_note == "Council only"
+
+    def test_unknown_house_yields_no_note_rather_than_a_guess(self):
+        d = day("2026-08-14", houses=("Something Else",))
+        assert d.chamber_note is None
+
+    def test_no_house_data_yields_no_note(self):
+        assert day("2026-08-14", houses=()).chamber_note is None
+
+    def test_note_is_never_a_bare_abbreviation(self):
+        """The whole point: a reader should not have to decode LA or LC."""
+        for houses in (("Legislative Council",), ("Legislative Assembly",)):
+            note = day("2026-08-14", houses=houses).chamber_note
+            assert note not in ("LA", "LC")
+            assert len(note) > 4

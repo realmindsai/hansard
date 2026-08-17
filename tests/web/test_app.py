@@ -635,3 +635,35 @@ def test_bills_nav_label_is_bills_not_topics(client):
     text = client.get("/").text
     assert ">Bills<" in text
     assert "Topics" not in text
+
+
+def test_sittings_index_shows_no_undecodable_chamber_codes(client, pg_conn):
+    """hansard-vg7: LA/LC were never explained and were identical on 90% of cards."""
+    import re
+    text = client.get("/sittings").text
+    body = text.split("</head>")[-1]
+    # No bare two-letter codes as badge content.
+    assert not re.search(r">\s*(LA|LC)\s*<", body)
+
+
+def test_sittings_index_flags_only_single_house_days(client, pg_conn):
+    """The note is the exception, not the norm — it must not appear on every card."""
+    import re
+    body = client.get("/sittings").text.split("</head>")[-1]
+    cards = len(re.findall(r"vh-sitting-card\"", body))
+    notes = len(re.findall(r"(Council|Assembly) only", body))
+    if cards == 0:
+        pytest.skip("No sitting days loaded")
+    assert notes < cards, "the note should mark exceptions, not appear on every card"
+
+
+def test_sitting_day_names_the_chamber_in_words(client, pg_conn):
+    with pg_conn.cursor() as cur:
+        cur.execute("SELECT max(date) FROM speeches WHERE date <> ''")
+        latest = cur.fetchone()[0]
+    if not latest:
+        pytest.skip("No speeches loaded")
+    import re
+    body = client.get(f"/sittings/{latest}").text.split("</head>")[-1]
+    assert re.search(r">(Council|Assembly)<", body)
+    assert not re.search(r">\s*(LA|LC)\s*<", body)

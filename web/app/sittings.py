@@ -63,6 +63,21 @@ class SittingDay:
         return sorted(seen)
 
     @property
+    def chamber_note(self) -> str | None:
+        """"Council only" / "Assembly only", or None when both houses sat.
+
+        Inverted deliberately (hansard-vg7). Both houses sat on 334 of 370 days,
+        so a badge per chamber was identical on nine cards in ten — noise that
+        distinguished almost nothing and read as accidental duplication. The
+        exception is what a reader wants flagged, and spelling it out means no
+        legend is needed to decode LA/LC.
+        """
+        chambers = self.chambers
+        if len(chambers) != 1:
+            return None
+        return "Council only" if "Council" in chambers[0] else "Assembly only"
+
+    @property
     def chamber_codes(self) -> list[tuple[str, str]]:
         """(full name, short code) pairs for chip rendering."""
         return [(c, "LC" if "Council" in c else "LA") for c in self.chambers]

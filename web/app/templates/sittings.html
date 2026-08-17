@@ -40,14 +40,17 @@
             {{ d.debates }} debate{{ '' if d.debates == 1 else 's' }}
             · {{ d.speakers }} member{{ '' if d.speakers == 1 else 's' }}
           </div>
-          {# chamber_codes drops blank/unrecognised house values, so a card
-             cannot show a phantom second LA chip (hansard-tvn). #}
+          {#
+            Only the exception is shown (hansard-vg7). Both houses sat on 334 of
+            370 days, so a badge per chamber was identical on nine cards in ten.
+            The note names the chamber in words, so nothing needs decoding.
+          #}
+          {% if d.chamber_note %}
           <div class="vh-sitting-card__houses">
-            {% for name, code in d.chamber_codes %}
-            <span class="vh-chip {% if code == 'LC' %}vh-chip--council{% else %}vh-chip--assembly{% endif %}"
-                  style="font-size:10px" title="{{ name }}">{{ code }}</span>
-            {% endfor %}
+            <span class="vh-chip {% if 'Council' in d.chamber_note %}vh-chip--council{% else %}vh-chip--assembly{% endif %}"
+                  style="font-size:10px">{{ d.chamber_note }}</span>
           </div>
+          {% endif %}
         </a>
         {% endfor %}
       </div>
