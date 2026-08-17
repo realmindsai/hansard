@@ -5,14 +5,28 @@
 
   <div style="font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-bottom:16px">
     <a href="/" class="vh-link">Home</a> <span style="color:var(--vh-rule)">&#8250;</span>
-    <span class="vh-mono">{{ date }}</span>
+    <span>{{ date | human_date }}</span>
   </div>
 
   <div style="margin-bottom:24px">
-    <h1 class="vh-h1" style="margin:0 0 4px">{{ section }}</h1>
-    <span class="vh-chip vh-chip--{{ chamber }}">
-      {% if chamber == 'council' %}Legislative Council{% else %}Legislative Assembly{% endif %}
-    </span>
+    <h1 class="vh-h1" style="margin:0 0 4px">{{ section | bill_title }}</h1>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <span class="vh-chip vh-chip--{{ chamber }}">
+        {% if chamber == 'council' %}Legislative Council{% else %}Legislative Assembly{% endif %}
+      </span>
+      <span class="vh-meta">
+        {{ speeches | length }} contribution{{ '' if speeches|length == 1 else 's' }}
+      </span>
+      {# Provenance: verify this debate against Parliament's own PDF (hansard-bzq).
+         Uses pdf_url, not the stored external_url, which is a session-scoped
+         isysquery link and returns 404. #}
+      {% set official = speeches | map(attribute='pdf_url') | select | first %}
+      {% if official %}
+      <a href="{{ official }}" class="vh-link vh-meta" target="_blank" rel="noopener">
+        Verify against official PDF &#8599;
+      </a>
+      {% endif %}
+    </div>
   </div>
 
   <hr class="vh-rule--double">
@@ -57,7 +71,7 @@
           {% if speech.party %}
           <span class="vh-party vh-party--{{ speech.party | upper | replace(' ', '') | replace('/', '') }}">{{ speech.party }}</span>
           {% endif %}
-          <span class="vh-speaker-turn__name">{{ speech.speaker }}</span>
+          <span class="vh-speaker-turn__name">{{ speech.display_name or speech.speaker }}</span>
           {% if speech.electorate %}
           <span class="vh-meta" style="font-size:11px">· {{ speech.electorate }}</span>
           {% endif %}
