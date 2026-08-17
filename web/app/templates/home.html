@@ -75,9 +75,11 @@
     <article class="vh-hero__lead">
       {% set lead = featured[0] %}
       <div class="vh-story__kicker">
+        {% if lead.chamber %}
         <span class="vh-chip {% if lead.chamber == 'Legislative Council' %}vh-chip--council{% else %}vh-chip--assembly{% endif %}">
           {{ lead.chamber }}
         </span>
+        {% endif %}
         <span class="vh-eyebrow" style="color:var(--vh-mute)">
           {{ lead.speaker_count }} member{{ '' if lead.speaker_count == 1 else 's' }},
           {{ lead.contributions }} contribution{{ '' if lead.contributions == 1 else 's' }}
@@ -116,7 +118,7 @@
       <article>
         <div class="vh-story__kicker">
           <span class="vh-eyebrow" style="color:var(--vh-mute)">
-            {{ story.chamber }} · {{ story.speaker_count }} member{{ '' if story.speaker_count == 1 else 's' }}
+            {% if story.chamber %}{{ story.chamber }} · {% endif %}{{ story.speaker_count }} member{{ '' if story.speaker_count == 1 else 's' }}
           </span>
         </div>
         <h2 class="vh-h2" style="margin:0 0 8px">{{ story.title }}</h2>

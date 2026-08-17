@@ -134,3 +134,29 @@ class TestCardTitleAndOrdering:
 
     def test_empty_input(self):
         assert build_debate_cards([]) == []
+
+
+class TestChamberSource:
+    """speeches.page_header is NULL for all 100k+ rows and always has been; the
+    populated column is `house`. Deriving the chamber from page_header therefore
+    labelled every debate 'Legislative Assembly' (the else branch).
+    """
+
+    def test_uses_house_when_present(self):
+        rows = [dict(sp("A Member", "BILL A", SUBSTANTIVE, page_header=None),
+                     house="Legislative Council")]
+        assert build_debate_cards(rows)[0]["chamber"] == "Legislative Council"
+
+    def test_house_assembly(self):
+        rows = [dict(sp("A Member", "BILL A", SUBSTANTIVE, page_header=None),
+                     house="Legislative Assembly")]
+        assert build_debate_cards(rows)[0]["chamber"] == "Legislative Assembly"
+
+    def test_falls_back_to_page_header_when_house_missing(self):
+        rows = [dict(sp("A Member", "BILL A", SUBSTANTIVE,
+                        page_header="LEGISLATIVE COUNCIL"), house=None)]
+        assert build_debate_cards(rows)[0]["chamber"] == "Legislative Council"
+
+    def test_unknown_chamber_is_not_silently_called_assembly(self):
+        rows = [dict(sp("A Member", "BILL A", SUBSTANTIVE, page_header=None), house=None)]
+        assert build_debate_cards(rows)[0]["chamber"] is None

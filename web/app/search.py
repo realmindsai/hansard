@@ -56,14 +56,16 @@ def hybrid_search(
     # ---- speech-level filters (applied after speeches JOIN) ----
     speech_where_parts: list[str] = []
 
-    # chamber — filter on speeches.page_header
+    # chamber — filter on speeches.house. page_header is NULL on every row in
+    # the corpus, so filtering on it silently matched nothing and the
+    # Assembly/Council chips returned zero results.
     if chamber:
         ch_clauses = []
         for ch in chamber:
             if ch == "assembly":
-                ch_clauses.append("s.page_header ILIKE '%%assembly%%'")
+                ch_clauses.append("s.house ILIKE '%%assembly%%'")
             elif ch == "council":
-                ch_clauses.append("s.page_header ILIKE '%%council%%'")
+                ch_clauses.append("s.house ILIKE '%%council%%'")
         if ch_clauses:
             speech_where_parts.append(f"({' OR '.join(ch_clauses)})")
 
@@ -112,6 +114,7 @@ def hybrid_search(
                 sp2.party,
                 sp2.electorate,
                 s.page_header,
+                s.house,
                 s.pdf_url,
                 ts_headline(
                     fts.chunk_text,
@@ -168,6 +171,7 @@ def hybrid_search(
                 sp2.party,
                 sp2.electorate,
                 s.page_header,
+                s.house,
                 s.pdf_url,
                 NULL AS snippet
             FROM rrf

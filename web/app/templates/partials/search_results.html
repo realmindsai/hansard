@@ -11,7 +11,8 @@
     {% endif %}
     {% endif %}
     <span style="color:var(--vh-rule)">·</span>
-    {% set ph = (r.get('page_header') or '') %}
+    {# house, not page_header: page_header is NULL on every row. #}
+    {% set ph = (r.get('house') or r.get('page_header') or '') %}
     {% if ph %}
     <span class="vh-chamber-dot {% if 'council' in ph.lower() %}vh-chamber-dot--council{% else %}vh-chamber-dot--assembly{% endif %}"></span>
     {% endif %}

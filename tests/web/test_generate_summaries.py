@@ -31,11 +31,25 @@ def test_parse_extra_keys_ignored():
 
 
 def test_resume_skips_populated_rows(pg_conn):
-    """fetch_batch returns rows WHERE summary IS NULL."""
+    """fetch_batch returns only rows WHERE summary IS NULL.
+
+    It selects id/speaker/text/date and deliberately does not return `summary`,
+    so this checks the returned ids against the table. The previous version
+    asserted row["summary"] is None, which would KeyError the moment any
+    unsummarised row existed — it only passed while the batch came back empty.
+    """
     from web.db.generate_summaries import fetch_batch
     rows = fetch_batch(pg_conn, batch_size=5)
-    for row in rows:
-        assert row["summary"] is None
+    if not rows:
+        pytest.skip("every speech already has a summary")
+    ids = [r["id"] for r in rows]
+    with pg_conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) FROM speeches WHERE id = ANY(%s) AND summary IS NOT NULL",
+            [ids],
+        )
+        already_summarised = cur.fetchone()[0]
+    assert already_summarised == 0
 
 
 def test_write_back_updates_row(pg_conn):

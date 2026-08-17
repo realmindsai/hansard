@@ -147,7 +147,7 @@ def _fetch_featured(limit: int = 6, since: str = "all") -> list[dict]:
             # speaker + bill + date.
             cur.execute(f"""
                 SELECT s.id, s.speaker, s.speaker_key, s.text, s.date,
-                       s.section_header, s.debate_title, s.page_header,
+                       s.section_header, s.debate_title, s.page_header, s.house,
                        s.filename, s.page_no, s.label, s.pdf_url,
                        sp.party, sp.electorate, s.summary, s.representative_quote
                 FROM speeches s

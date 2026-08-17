@@ -120,8 +120,14 @@ def test_home_has_hero_grid(client):
 
 
 def test_home_has_edition_strip(client):
+    """The strip now names the latest sitting instead of claiming "Today".
+
+    The old heading said "Today in the Parliament" above a date that was months
+    in the past — a promise the data could not keep (hansard-r2g).
+    """
     resp = client.get("/")
-    assert "Today in the Parliament" in resp.text
+    assert "Latest sitting" in resp.text
+    assert "Today in the Parliament" not in resp.text
 
 
 def test_speaker_profile_has_gazette_structure(client, pg_conn):
@@ -359,7 +365,10 @@ def test_speaker_profile_has_chamber_chip(client, pg_conn):
 def test_ask_page_has_meta_row(client):
     resp = client.get("/ask?q=housing")
     assert "source-count" in resp.text
-    assert "grounded in verbatim record" in resp.text
+    # The meta row used to assert "grounded in verbatim record only", which
+    # overclaims: the cited excerpts are verbatim, the prose around them is
+    # generated. It now links to the page that says so (hansard-bzq).
+    assert "/about-data" in resp.text
 
 def test_ask_page_has_citation_js(client):
     resp = client.get("/ask?q=housing")
@@ -425,17 +434,66 @@ def test_speaker_identifier_includes_electorate_when_populated(client, pg_conn):
 
 
 def test_hero_standfirst_uses_summary_if_populated(client, pg_conn):
+    """The hero shows a summary rather than a bare title when one exists.
+
+    The hero is now the BUSIEST DEBATE on the latest sitting day, not the single
+    longest speech (hansard-5q4), so this asks the feed builder which debate
+    leads and then checks that debate's summary is what the page renders.
+    """
+    from web.app.routers.speakers import _fetch_featured
+    cards = _fetch_featured(limit=1)
+    if not cards:
+        pytest.skip("No speeches loaded")
+    if not cards[0].get("summary"):
+        pytest.skip("Lead debate has no AI summary — run generate-summaries first")
+    resp = client.get("/")
+    assert cards[0]["summary"][:50] in resp.text
+
+
+def test_feed_has_no_duplicate_debate_cards(client, pg_conn):
+    """Regression for hansard-5q4: the feed showed the same speaker/bill/date twice."""
+    from web.app.routers.speakers import _fetch_featured
+    cards = _fetch_featured(limit=6)
+    if not cards:
+        pytest.skip("No speeches loaded")
+    keys = [(c["date"], c["section_header"]) for c in cards]
+    assert len(keys) == len(set(keys)), f"duplicate debate cards: {keys}"
+    # Every card carries a quote — the old bare repeat had no snippet at all.
+    assert all(c["quote"] for c in cards)
+
+
+def test_masthead_member_count_matches_speakers_table(client, pg_conn):
+    """Regression for hansard-zlb: the page showed 663 / 193 / ~200 at once."""
+    with pg_conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM speakers")
+        n = cur.fetchone()[0]
+    resp = client.get("/")
+    assert f"{n:,} members who spoke" in resp.text
+    for stale in ("94,000+", "Est. 1856", "170 years", "663 members"):
+        assert stale not in resp.text
+
+
+def test_no_speaker_name_is_title_cased_into_wrongness(client, pg_conn):
+    """Regression for hansard-ggo: `| title` turned McArthur into Mcarthur.
+
+    Compares against the HTML-escaped name, since Jinja escapes apostrophes
+    ("O'Brien" renders as "O&#39;Brien").
+    """
     import psycopg2.extras
+    from markupsafe import escape
     with pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("""
-            SELECT s.summary FROM speeches s
-            WHERE s.date = (SELECT MAX(date) FROM speeches)
-            AND s.summary IS NOT NULL AND s.speaker IS NOT NULL
-            AND LENGTH(s.text) > 200
-            ORDER BY LENGTH(s.text) DESC LIMIT 1
+            SELECT display_name FROM speakers
+            WHERE display_name ~ '(Mc|Mac)[A-Z]' LIMIT 5
         """)
-        row = cur.fetchone()
-    if not row:
-        pytest.skip("No speeches with AI summary — run generate-summaries first")
-    resp = client.get("/")
-    assert row["summary"][:50] in resp.text
+        rows = cur.fetchall()
+    if not rows:
+        pytest.skip("No Mc/Mac names present")
+    resp = client.get("/speakers?all=1")
+    for row in rows:
+        name = row["display_name"]
+        assert str(escape(name)) in resp.text, f"{name!r} missing from members table"
+        mangled = name.title()          # what Jinja's `title` filter produced
+        if mangled != name:
+            assert str(escape(mangled)) not in resp.text, \
+                f"mis-cased {mangled!r} rendered instead of {name!r}"

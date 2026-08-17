@@ -14,9 +14,21 @@ from .display import (is_procedural, is_quotable_text, sentence_case_title,
                       strip_speech_preamble)
 
 
-def _chamber(page_header: str | None) -> str:
-    return "Legislative Council" if "council" in (page_header or "").lower() \
-        else "Legislative Assembly"
+def _chamber(house: str | None, page_header: str | None = None) -> str | None:
+    """Resolve the chamber, preferring speeches.house.
+
+    page_header is NULL on every row in the corpus and always has been, so the
+    old `"council" in page_header else Assembly` test silently labelled every
+    debate "Legislative Assembly". house is populated. Returns None when neither
+    is known rather than guessing a chamber.
+    """
+    for value in (house, page_header):
+        text = (value or "").lower()
+        if "council" in text:
+            return "Legislative Council"
+        if "assembly" in text:
+            return "Legislative Assembly"
+    return None
 
 
 def build_debate_cards(rows, limit: int | None = None) -> list[dict]:
@@ -36,7 +48,7 @@ def build_debate_cards(rows, limit: int | None = None) -> list[dict]:
             "section_header": r.get("section_header"),
             "title": sentence_case_title(r.get("debate_title") or r.get("section_header")),
             "date": r.get("date"),
-            "chamber": _chamber(r.get("page_header")),
+            "chamber": _chamber(r.get("house"), r.get("page_header")),
             "contributions": 0,
             "_speakers": {},          # canonical key -> [display name, count]
             "_quotes": [],

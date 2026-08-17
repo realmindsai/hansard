@@ -24,7 +24,7 @@ def debate_view(request: Request, filename: str, section: str):
             if sitting_date:
                 cur.execute("""
                     SELECT s.speaker, s.text, s.date, s.page_no, s.sequence_id,
-                           s.page_header, s.pdf_url, sp.party, sp.electorate,
+                           s.page_header, s.house, s.pdf_url, sp.party, sp.electorate,
                            coalesce(sp.display_name, s.speaker) AS display_name
                     FROM speeches s
                     LEFT JOIN speakers sp ON s.speaker_key = sp.name
@@ -34,7 +34,7 @@ def debate_view(request: Request, filename: str, section: str):
             else:
                 cur.execute("""
                     SELECT s.speaker, s.text, s.date, s.page_no, s.sequence_id,
-                           s.page_header, s.pdf_url, sp.party, sp.electorate,
+                           s.page_header, s.house, s.pdf_url, sp.party, sp.electorate,
                            coalesce(sp.display_name, s.speaker) AS display_name
                     FROM speeches s
                     LEFT JOIN speakers sp ON s.speaker_key = sp.name
@@ -46,7 +46,8 @@ def debate_view(request: Request, filename: str, section: str):
     if not speeches:
         raise HTTPException(404, f"No speeches found for section '{section}' in {filename}")
 
-    ph = (speeches[0].get("page_header") or "")
+    # house is the populated column; page_header is NULL corpus-wide.
+    ph = (speeches[0].get("house") or speeches[0].get("page_header") or "")
     chamber = "council" if "council" in ph.lower() else "assembly"
 
     return templates.TemplateResponse(request, "debate.html", context={
