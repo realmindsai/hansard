@@ -7,6 +7,8 @@ from ..db import get_conn
 from ..config import settings
 from ..rate_limit import allow
 from ..templates_config import templates
+from .. import ask_cache
+from markupsafe import Markup
 import httpx
 import llm
 import json
@@ -51,11 +53,32 @@ def _friendly_error_stream():
 
 
 @router.get("/ask", response_class=HTMLResponse)
-def ask_page(request: Request, q: str = ""):
-    return templates.TemplateResponse(
-        request, "ask.html",
-        context={"q": q, "active_nav": "ask", "compact_header": True}
-    )
+def ask_page(request: Request, q: str = "", refresh: int = 0):
+    """Render the Ask page.
+
+    Serves a stored answer when one exists for this question at the current
+    corpus, so a back-navigation or a shared link does not silently re-run the
+    pipeline and buy another answer (hansard-rv9). `?refresh=1` forces a fresh
+    generation — that is the only thing that should.
+    """
+    cached = None
+    if q and not refresh:
+        try:
+            with get_conn() as conn:
+                cached = ask_cache.lookup(conn, q)
+        except Exception:
+            # A cache miss and a broken cache should look the same to the user.
+            logger.exception("ask cache lookup failed for %r", q)
+
+    context = {
+        "q": q,
+        "active_nav": "ask",
+        "compact_header": True,
+        "cached_answer": ask_cache.render_answer_html(cached["answer"]) if cached else None,
+        "cached_citations": Markup(cached["citations_html"] or "") if cached else None,
+        "cached_at": cached["created_at"] if cached else None,
+    }
+    return templates.TemplateResponse(request, "ask.html", context=context)
 
 
 @router.post("/ask")
@@ -171,6 +194,7 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
     )
 
     def stream():
+        parts: list[str] = []
         try:
             model = llm.get_model(settings.llm_model)
             response = model.prompt(prompt)
@@ -180,9 +204,22 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
             # (which previously leaked into the answer body — see Bug 1).
             yield "data: <div class='rag-answer'>\n\n"
             for token in response:
+                parts.append(token)
                 yield f"data: {json.dumps(token)}\n\n"
             yield "data: __SECTION_BREAK__\n\n"
             yield f"data: {json.dumps(citations_html)}\n\n"
+
+            # Persist only a complete answer, so an interrupted stream is not
+            # cached and replayed as if it were the whole thing (hansard-rv9).
+            answer = "".join(parts).strip()
+            if answer:
+                try:
+                    with get_conn() as conn:
+                        ask_cache.store(conn, q, answer, citations_html)
+                except Exception:
+                    # Caching is an optimisation; never let it break a response
+                    # the user has already received.
+                    logger.exception("ask cache store failed for %r", q)
         except Exception as e:
             # Provider internals must not reach the page (they used to be
             # dumped raw here, double-escaped by the client). Log + alert,

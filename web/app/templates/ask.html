@@ -44,6 +44,29 @@
     </p>
   </div>
 
+  {% elif cached_answer %}
+  {#
+    A stored answer for this question at the current corpus. Rendering it here
+    means a back-navigation or a shared link shows what was already generated
+    instead of silently buying another answer (hansard-rv9).
+  #}
+  <h1 class="vh-display" style="font-size:40px;font-style:italic;margin:0 0 8px">{{ q }}</h1>
+  <div class="vh-meta" style="margin-bottom:28px">
+    Answered {{ cached_at | human_date }}
+    <span style="color:var(--vh-rule)">·</span>
+    <a href="/ask?q={{ q | urlencode }}&amp;refresh=1" class="vh-link">Ask again</a>
+    <span style="color:var(--vh-rule)">·</span>
+    <a href="/about-data" class="vh-link">how this works &amp; limits</a>
+  </div>
+
+  <div class="vh-ask-answer">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
+      <span class="vh-eyebrow" style="color:var(--vh-ink)">Answer</span>
+    </div>
+    <p class="vh-ask-answer__text">{{ cached_answer }}</p>
+  </div>
+  <div style="margin-top:32px">{{ cached_citations }}</div>
+
   {% else %}
   <h1 class="vh-display" style="font-size:40px;font-style:italic;margin:0 0 8px">{{ q }}</h1>
   <div class="vh-meta" style="margin-bottom:28px">
@@ -126,8 +149,13 @@
               }
               try {
                 var text = JSON.parse(payload);
-                // Wrap [N] citation markers in superscript anchor links
-                var cited = text.replace(/\[(\d+)\]/g,
+                // Escape first: this is model output written over retrieved
+                // Hansard text, so any HTML in the record would otherwise be
+                // rendered. Only the citation anchors we add are markup.
+                var esc = text
+                  .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                var cited = esc.replace(/\[(\d+)\]/g,
                     '<sup><a href="#src-$1" class="vh-link">[$1]</a></sup>');
                 var node = document.createElement('span');
                 node.innerHTML = cited;
