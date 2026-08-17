@@ -130,8 +130,20 @@ class TestFriendlyErrors:
         assert "no" in out.lower()
 
 
+@pytest.fixture(scope="module")
+def lifespan_client(pg_conn):
+    """The MCP session manager only runs inside the app lifespan, which the
+    shared `client` fixture deliberately skips — so these tests get their own
+    context-managed TestClient."""
+    from fastapi.testclient import TestClient
+    from web.app.main import app
+    with TestClient(app) as c:
+        yield c
+
+
 class TestHttpMount:
-    def test_initialize_over_streamable_http(self, client):
+    def test_initialize_over_streamable_http(self, lifespan_client):
+        client = lifespan_client
         r = client.post("/mcp", json={
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2025-03-26", "capabilities": {},
@@ -142,8 +154,10 @@ class TestHttpMount:
         body = r.json()
         assert body["result"]["serverInfo"]["name"] == "victorian-hansard"
 
-    def test_tools_list_over_http(self, client):
-        r = client.post("/mcp", json={
+    def test_tools_list_over_http(self, lifespan_client):
+        import time
+        time.sleep(0.3)  # respect the per-IP rate limit (0.25s min interval)
+        r = lifespan_client.post("/mcp", json={
             "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {},
         }, headers={"Accept": "application/json, text/event-stream",
                     "Content-Type": "application/json"})

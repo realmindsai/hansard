@@ -30,7 +30,10 @@ PG_DSN = os.environ.get(
 def pg_conn():
     """Open a Pg connection or skip the dependent test if unreachable."""
     try:
-        conn = psycopg2.connect(PG_DSN, connect_timeout=2)
+        # 10s, not 2: a Pg handshake through the dev SSH tunnel takes ~1.6-2s,
+        # so 2s flaked the whole suite into silent skips. An absent server
+        # still fails fast (connection refused is immediate).
+        conn = psycopg2.connect(PG_DSN, connect_timeout=10)
     except psycopg2.OperationalError as e:
         pytest.skip(f"Postgres not reachable at {PG_DSN!r}: {e}")
     yield conn

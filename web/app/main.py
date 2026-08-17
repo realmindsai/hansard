@@ -293,13 +293,15 @@ from web.app.mcp_server import mcp as _hansard_mcp
 
 @app.middleware("http")
 async def _mcp_rate_limit(request: Request, call_next):
-    """Open endpoint, but not a free-for-all: one MCP request/sec per IP."""
+    """Open endpoint, but not a free-for-all. 0.25s min interval per IP —
+    an MCP handshake (initialize, tools/list, call) is a quick burst, so a
+    full 1s gap would 429 every legitimate client on its second request."""
     if request.url.path.startswith("/mcp"):
         ip = request.client.host if request.client else "unknown"
-        if not _rate_limit.allow(f"mcp:{ip}", 1.0):
+        if not _rate_limit.allow(f"mcp:{ip}", 0.25):
             return JSONResponse(
                 {"error": "rate_limited",
-                 "detail": "One request per second per client — retry shortly."},
+                 "detail": "Rate limited — retry shortly."},
                 status_code=429)
     return await call_next(request)
 

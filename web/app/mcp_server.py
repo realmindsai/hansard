@@ -23,6 +23,7 @@ import functools
 import logging
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from . import aiformat
 from . import queries
@@ -45,6 +46,12 @@ mcp = FastMCP(
     ),
     stateless_http=True,
     json_response=True,
+    # DNS-rebinding protection whitelists Host headers — right for a
+    # localhost-bound dev server, wrong for a public endpoint behind nginx
+    # (it 421s every request whose Host it hasn't been told about). The
+    # public hostname is enforced by the reverse proxy instead.
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=False),
 )
 
 GET_SPEECH_CAP = 20
