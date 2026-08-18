@@ -206,6 +206,56 @@ class TestSpeakerProfile:
         assert "speech_id: 9" in out or "id: 9" in out
 
 
+class TestSpeakerRolesAndInteractions:
+    """Task 11 landed the "## Roles" and "## Interactions" sections and the
+    lower-bound caveat; this covers what wasn't already asserted by
+    TestSpeakerProfile above: section headers + role date ranges + the exact
+    caveat wording, the empty-list case (no empty headers), and the honest
+    per-sitting-day rate in the identity line."""
+
+    PROFILE = {
+        "name": "jane smith", "display_name": "Jane Smith",
+        "party": "ALP", "electorate": "Testville",
+        "first_seen": "2018-12-19", "last_seen": "2026-08-14",
+        "speech_count": 500, "sitting_days": 100,
+        "speeches_per_sitting_day": 4.5,
+        "roles": [{"role": "Minister for Testing", "first_seen": "2020-01-01",
+                   "last_seen": "2022-06-30", "speech_count": 50}],
+        "interactions": {
+            "gives": [{"display_name": "Bob Jones", "other_key": "bob jones",
+                       "party": "LIB", "n": 12}],
+            "receives": [{"display_name": "Alice Green", "other_key": "alice green",
+                          "party": "GRN", "n": 8}],
+        },
+    }
+
+    def test_roles_and_interactions_sections_render(self):
+        out = aiformat.format_speaker(STATS, self.PROFILE)
+        assert "## Roles" in out
+        assert "## Interactions" in out
+        # Role date range, rendered through human_date.
+        assert "1 January 2020" in out and "30 June 2022" in out
+        assert ("Named interjections recorded in Hansard — anonymous "
+                "interjections aren't attributable, so these are lower "
+                "bounds.") in out
+
+    def test_empty_roles_and_interactions_render_no_headers(self):
+        profile = {**self.PROFILE, "roles": [],
+                   "interactions": {"gives": [], "receives": []}}
+        out = aiformat.format_speaker(STATS, profile)
+        assert "## Roles" not in out
+        assert "## Interactions" not in out
+
+    def test_identity_line_includes_rate_when_present(self):
+        out = aiformat.format_speaker(STATS, self.PROFILE)
+        assert "4.50 speeches per sitting day of their house" in out
+
+    def test_identity_line_omits_rate_when_none(self):
+        profile = {**self.PROFILE, "speeches_per_sitting_day": None}
+        out = aiformat.format_speaker(STATS, profile)
+        assert "speeches per sitting day" not in out
+
+
 class TestSearchResults:
     def test_excerpts_with_ids(self):
         rows = [{**SPEECH, "speech_id": 77, "id": None}]

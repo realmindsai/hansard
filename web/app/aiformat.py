@@ -261,9 +261,11 @@ def format_speaker(stats: dict, profile: dict) -> str:
     head = envelope(stats, f"member: {name}", scope,
                     source_url=f"{SITE}/members/{quote(profile.get('name') or '')}")
     lines = [""]
+    rate = profile.get("speeches_per_sitting_day")
     ident = " · ".join(x for x in (
         profile.get("party"), profile.get("electorate"),
         ", ".join(profile.get("houses") or []) or None,
+        f"{rate:.2f} speeches per sitting day of their house" if rate is not None else None,
     ) if x)
     if ident:
         lines.append(ident)
@@ -298,8 +300,9 @@ def format_speaker(stats: dict, profile: dict) -> str:
         # only when the Chair or the speaker names them, so anonymous
         # interjections are unattributable and absent from these totals.
         lines.append("\n## Interactions")
-        lines.append("Named interjections only — anonymous interjections aren't "
-                     "attributable, so these are lower bounds.")
+        lines.append("Named interjections recorded in Hansard — anonymous "
+                     "interjections aren't attributable, so these are lower "
+                     "bounds.")
         for heading, rows in (("Interjects on", gives),
                               ("Interjected by", receives)):
             if not rows:
