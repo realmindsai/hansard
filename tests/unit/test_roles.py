@@ -52,3 +52,18 @@ def test_merge_roles_ranges_and_clean_electorate():
                       "first_seen": "2023-02-01", "last_seen": "2024-06-01",
                       "speech_count": 2}]
     assert electorates == {"anthony carbines": "Ivanhoe"}
+
+
+def test_tight_em_dash_splits_electorate_from_roles():
+    # Real corpus shape (pre-2020 preambles): no spaces around the em dash.
+    p = parse_preamble("Gavin JENNINGS (South Eastern Metropolitan—Leader of the "
+                       "Government, Special Minister of State) (14:02): I move —")
+    assert p.electorate == "South Eastern Metropolitan"
+    assert p.roles == ["Leader of the Government", "Special Minister of State"]
+
+
+def test_hyphenated_electorate_names_do_not_split():
+    # ASCII hyphen without spaces is part of the name, never a separator.
+    p = parse_preamble("Aiv PUGLIELLI (North-Eastern Metropolitan) (10:15): Thanks.")
+    assert p.electorate == "North-Eastern Metropolitan"
+    assert p.roles == []

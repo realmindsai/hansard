@@ -12,7 +12,11 @@ import re
 from dataclasses import dataclass, field
 
 # Dash variants Hansard uses between electorate and roles.
-_DASH_SPLIT = re.compile(r"\s*[–—-]\s+")
+# En/em dashes separate electorate from roles even with no surrounding space
+# ("South Eastern Metropolitan—Leader of the Government" is a real pre-2020
+# shape). An ASCII hyphen only separates when spaced on both sides, because
+# unspaced hyphens are part of electorate names ("North-Eastern Metropolitan").
+_DASH_SPLIT = re.compile(r"\s+-\s+|\s*[–—]\s*")
 _TIME_ONLY = re.compile(r"^\d{1,2}:\d{2}$")
 _PREAMBLE = re.compile(
     r"^\s*(?P<name>[A-Z][^(:\n]{0,80}?)\s*\((?P<paren>[^)]{1,200})\)"

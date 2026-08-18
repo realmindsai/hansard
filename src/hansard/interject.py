@@ -105,3 +105,55 @@ def extract_interjections(text: str | None) -> list[str | None]:
         events.append((m.start(), name))
     events.sort(key=lambda e: e[0])
     return [name for _, name in events]
+
+
+# ---------------------------------------------------------------------------
+# Interjector name resolution.
+#
+# Hansard usually records interjections as title + surname ("Mr Finn",
+# "Ms Crozier", "Mr R Smith"), not the full name speakers.name is keyed on —
+# on the live corpus ~45% of named interjections were unresolvable by
+# full-name matching alone. Resolution is deliberately conservative: an
+# ambiguous surname ("Mr Smith" with two Smiths sitting) stays None unless
+# an initial settles it. A lower bound stays a lower bound.
+
+_TITLES = {"mr", "ms", "mrs", "dr", "hon", "the", "prof", "professor"}
+
+
+def build_surname_index(known_keys) -> dict[str, set[str]]:
+    """Map every word-suffix of each canonical key to the keys that end in it.
+
+    Suffixes (not just last words) let particle surnames resolve:
+    "gabrielle de vietri" indexes "vietri", "de vietri", and the full name.
+    """
+    index: dict[str, set[str]] = {}
+    for key in known_keys:
+        words = key.split()
+        for i in range(len(words)):
+            index.setdefault(" ".join(words[i:]), set()).add(key)
+    return index
+
+
+def resolve_interjector(raw: str | None, known_keys, index: dict[str, set[str]]) -> str | None:
+    """Resolve a recorded interjector name to a canonical speaker key, or None."""
+    from hansard.names import canonical_key
+
+    key = canonical_key(raw) if raw else ""
+    if not key:
+        return None
+    if key in known_keys:
+        return key
+
+    tokens = [t for t in key.split() if t not in _TITLES]
+    initials = [t.rstrip(".") for t in tokens if len(t.rstrip(".")) == 1]
+    surname_tokens = [t for t in tokens if len(t.rstrip(".")) > 1]
+    if not surname_tokens:
+        return None
+    candidates = index.get(" ".join(surname_tokens), set())
+    if len(candidates) == 1:
+        return next(iter(candidates))
+    if len(candidates) > 1 and initials:
+        narrowed = {k for k in candidates if k.split()[0][:1] in initials}
+        if len(narrowed) == 1:
+            return next(iter(narrowed))
+    return None

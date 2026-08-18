@@ -348,11 +348,12 @@ def rebuild_interjections(conn) -> int:
     Only speeches whose text mentions 'interject' are fetched — <5% of the
     corpus — so the full-text transfer stays small.
     """
-    from hansard.interject import extract_interjections
-    from hansard.names import canonical_key
+    from hansard.interject import (build_surname_index, extract_interjections,
+                                   resolve_interjector)
     with conn.cursor() as cur:
         cur.execute("SELECT name FROM speakers;")
         known = {r[0] for r in cur.fetchall()}
+        surname_index = build_surname_index(known)
         cur.execute(_INTERJECTION_SOURCE_SQL)
         cols = [d[0] for d in cur.description]
         rows = [dict(zip(cols, r)) for r in cur.fetchall()]
@@ -364,14 +365,14 @@ def rebuild_interjections(conn) -> int:
         n = 0
         for row in rows:
             for name in extract_interjections(row["text"]):
-                key = canonical_key(name) if name else None
+                key = resolve_interjector(name, known, surname_index) if name else None
                 cur.execute("""
                     INSERT INTO interjections
                         (speech_id, target_key, interjector_key,
                          interjector_raw, date, section_header)
                     VALUES (%s, %s, %s, %s, %s, %s)
                 """, [row["id"], row["speaker_key"],
-                      key if key in known else None,
+                      key,
                       name or "Members interjecting",
                       row["date"] or "", row["section_header"]])
                 n += 1

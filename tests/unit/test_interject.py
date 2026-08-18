@@ -41,3 +41,38 @@ def test_particle_names():
     assert extract_interjections("Gabrielle de Vietri interjected.") == [
         "Gabrielle de Vietri"
     ]
+
+
+class TestInterjectorResolution:
+    """Hansard records interjectors as title+surname ("Mr Finn", "Ms Crozier",
+    "Mr R Smith") — verified on the live corpus 2026-08-18, where ~45% of
+    named interjections were unresolved by full-name matching alone."""
+
+    KNOWN = {"bernie finn", "georgie crozier", "ryan smith", "tim smith",
+             "gabrielle de vietri", "bev mcarthur", "jacinta allan"}
+
+    def _resolve(self, raw):
+        from hansard.interject import build_surname_index, resolve_interjector
+        return resolve_interjector(raw, self.KNOWN, build_surname_index(self.KNOWN))
+
+    def test_full_name_still_resolves(self):
+        assert self._resolve("Jacinta Allan") == "jacinta allan"
+
+    def test_title_plus_unique_surname(self):
+        assert self._resolve("Mr Finn") == "bernie finn"
+        assert self._resolve("Ms Crozier") == "georgie crozier"
+        assert self._resolve("Mrs McArthur") == "bev mcarthur"
+
+    def test_ambiguous_surname_stays_unresolved(self):
+        assert self._resolve("Mr Smith") is None
+
+    def test_initial_disambiguates(self):
+        assert self._resolve("Mr R Smith") == "ryan smith"
+        assert self._resolve("Mr T Smith") == "tim smith"
+
+    def test_particle_surname(self):
+        assert self._resolve("Ms de Vietri") == "gabrielle de vietri"
+
+    def test_unknown_stays_unresolved(self):
+        assert self._resolve("Mr Nobody") is None
+        assert self._resolve("") is None
