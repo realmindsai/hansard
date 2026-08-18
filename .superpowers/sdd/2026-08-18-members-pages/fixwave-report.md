@@ -158,3 +158,63 @@ rejected-request entries collapse to 1 after a quiet period.
 Counts after this addendum: `tests/unit` **246 passed** (was 242);
 `tests/web` unchanged at 21 failed / 180 passed / 3 errors, still byte-identical
 to the baseline failing set.
+
+## Addendum 2 — residual pass (N1–N5)
+
+Breakage introduced by the wave itself, found by the scoped re-review.
+
+### N1 — party filter disagreed with the party chips (FIXED)
+`_fetch_party_options` counts members-ever-in-a-party (speaker_parties) but
+`_fetch_speakers` still filtered on the single `speakers.party` snapshot, so a
+chip for a party somebody had LEFT rendered with a count and then filtered to
+zero members. The filter is now
+`EXISTS (SELECT 1 FROM speaker_parties sp WHERE sp.name = speakers.name AND
+sp.party = ANY(%s))` — same source as the counts, and a floor-crosser is
+findable under every party they sat for.
+
+Tests: `TestPartyFilterMatchesChipCounts` in `tests/web/test_members_index.py`
+— filtering on a left party finds the member, the current party still works,
+and the chip count equals the filtered total.
+
+### N2 + N4 — fetch-portraits pass is now one transaction (FIXED)
+The NULL-reset used to commit on its own, so a crash before the fallback left
+the entire column NULL — every member reading as "former" on the live site
+until the next successful run — plus a transient NULL window even on a clean
+run. The DB work moved into `apply_pass(conn, hits, dest, *, download=…)`:
+reset → per-member updates → recency fallback → **one** commit, with any
+exception rolling the lot back and re-raising, so the previous run's answer
+survives intact. Photo downloads stay outside that guarantee on purpose —
+idempotent file writes that the next run finishes.
+
+`run()` is now just fetch → `apply_pass` → print, and `download` is injectable
+so atomicity can be tested without the network.
+
+### N3 — no-usable-members guard (FIXED)
+Two guards, both leaving `is_current` completely untouched (no reset, no
+fallback) and returning a `skipped` summary that `run()` prints:
+- zero rows from the API — an empty 200 is indistinguishable from "nobody is a
+  current member", and acting on it marks the entire Parliament former;
+- rows returned but **zero matched** a known speaker — that is a renamed
+  `title` field far more often than it is an empty Parliament, and the recency
+  fallback would otherwise mark every quiet member FALSE on the strength of it.
+
+Tests: `TestPassIsAtomic` (mid-pass crash leaves the previous answer intact;
+a subsequent full pass commits and decays the retired member) and
+`TestPassRefusesUselessInput` (empty response, zero matches) in
+`tests/web/test_fetch_portraits_db.py`. Both new-guard tests were confirmed to
+FAIL against the pre-fix shape (reset committed separately, no guard) before
+being confirmed green. The fixture commits its rows, snapshots `is_current`
+for every speaker and restores it at teardown, because `apply_pass` rewrites
+the whole column by design and a successful pass commits.
+
+### N5 — cap test was really testing the TTL (FIXED)
+`test_cap_drops_the_oldest_entry_first` spread its inserts over 500 seconds,
+past the 300 s TTL, so the expiry sweep did the work. Timestamps are now
+`now + i*0.1` (a 50 s span) with the final insert at `now + 60`, all inside the
+TTL, and the test additionally asserts the dict is exactly at MAX before the
+last insert and that every entry except the oldest survives — so only the cap
+can explain the drop.
+
+Counts after this pass: `tests/unit` **246 passed**; `tests/web` 21 failed /
+**187 passed** / 16 skipped / 3 errors — failing set still byte-identical to
+`baseline_failures.txt`; `tests/extract` 35 passed / 15 skipped.

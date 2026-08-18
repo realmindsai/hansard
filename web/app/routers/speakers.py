@@ -119,7 +119,14 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
             where_parts.append(f"({' OR '.join(era_clauses)})")
 
     if party:
-        where_parts.append("party = ANY(%s)")
+        # Matched against speaker_parties, NOT speakers.party, so the filter
+        # agrees with the chips: _fetch_party_options counts members-ever-in-a-
+        # party, so a chip for a party somebody has since LEFT would otherwise
+        # show a count and then filter to zero members. A floor-crosser is
+        # findable under every party they sat for.
+        where_parts.append("""EXISTS (SELECT 1 FROM speaker_parties sp
+                                      WHERE sp.name = speakers.name
+                                        AND sp.party = ANY(%s))""")
         params.append(party)
 
     # houses is a TEXT[]; && is the array-overlap operator. Chamber values not

@@ -211,30 +211,40 @@ def set_is_current_fallback(conn) -> tuple[int, int]:
     return n_true, n_false
 
 
-def run(dest: Path | None = None, *, url: str = VIC_MEMBERS_API) -> None:
-    """Fetch current members, download portraits, and update speakers.
+def apply_pass(conn, hits: list[dict], dest: Path, *, download=download_portrait) -> dict:
+    """Re-derive is_current/portrait/pov_url for every speaker, atomically.
 
-    Non-fatal on any single member's failure (missing image field, download
-    error) — logs and continues, per the task brief's generate-summaries
-    style. The only network calls are the members-API fetch and the
-    per-member photo download; neither runs during tests.
+    ONE transaction, ONE commit at the end. The NULL-reset, the per-member
+    updates and the recency fallback are three halves of a single fact — "who
+    is current, as of this run" — so committing them separately means a crash
+    in the middle leaves the whole column NULL (i.e. every member reads as
+    "former") until the next successful run, plus a transient window where the
+    live site says the same thing. Any exception rolls the lot back and
+    re-raises, so the previous run's answer survives intact.
+
+    The photo downloads deliberately stay OUTSIDE that guarantee: they are
+    idempotent file writes (download_portrait skips a path that already
+    exists), so a half-finished set of files costs nothing and the next run
+    finishes it.
+
+    Refuses to touch is_current at all when the API produced no usable members
+    — see the two guards below. Returns a summary dict; `skipped` is set (and
+    is_current is untouched) when a guard fired.
+
+    *download* is injectable so the atomicity path can be exercised without
+    the network; the default is the real downloader.
     """
-    from web.app.db import get_conn
-
-    dest = dest or DEFAULT_DEST
-    dest.mkdir(parents=True, exist_ok=True)
+    if not hits:
+        logger.error(
+            "members API returned ZERO member rows — leaving is_current "
+            "untouched. An empty 200 is indistinguishable from 'nobody is a "
+            "current member', and acting on it would mark the entire "
+            "Parliament former.")
+        return {"skipped": "api returned no member rows", "matched": 0,
+                "downloaded": 0, "hits": 0}
 
     try:
-        hits = fetch_members_json(url)
-    except Exception as e:
-        logger.error("members API fetch failed: %s", e)
-        raise
-
-    with get_conn() as conn:
-        # Every run re-derives is_current from scratch — see reset_is_current.
         n_reset = reset_is_current(conn)
-        conn.commit()
-
         known_keys = fetch_known_keys(conn)
 
         matched = 0
@@ -251,18 +261,72 @@ def run(dest: Path | None = None, *, url: str = VIC_MEMBERS_API) -> None:
             portrait_ok = False
             if image_url:
                 path = portrait_path(dest, key)
-                portrait_ok = download_portrait(image_url, path)
+                portrait_ok = download(image_url, path)
                 if portrait_ok:
                     downloaded += 1
             else:
                 logger.info("no image field for matched member %r; skipping download", key)
 
             apply_member(conn, key, portrait=portrait_ok, pov_url=pov_url)
-            conn.commit()
+
+        if matched == 0:
+            # The API answered, but nothing in it lines up with a speaker we
+            # know. That is a payload-shape change (a renamed `title` field,
+            # a different endpoint) far more often than it is a Parliament
+            # with no members — and the recency fallback would happily mark
+            # everyone who has not spoken in the last 6 sitting days FALSE on
+            # the strength of it.
+            conn.rollback()
+            logger.error(
+                "members API returned %d rows but matched ZERO known speakers "
+                "— leaving is_current untouched. Check the response shape "
+                "against match_member()'s `title` field before re-running.",
+                len(hits))
+            return {"skipped": "api matched no known speakers", "matched": 0,
+                    "downloaded": downloaded, "hits": len(hits)}
 
         n_true, n_false = set_is_current_fallback(conn)
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
-    print(f"Matched {matched}/{len(hits)} API members; downloaded {downloaded} portraits")
-    print(f"is_current reset: {n_reset} rows cleared before re-deriving")
-    print(f"is_current fallback: {n_true} recent-sitting TRUE, {n_false} FALSE")
+    return {"skipped": None, "matched": matched, "downloaded": downloaded,
+            "hits": len(hits), "reset": n_reset, "recent_true": n_true,
+            "marked_false": n_false}
+
+
+def run(dest: Path | None = None, *, url: str = VIC_MEMBERS_API) -> None:
+    """Fetch current members, download portraits, and update speakers.
+
+    Non-fatal on any single member's missing image field or download error —
+    logs and continues, per the task brief's generate-summaries style. The
+    only network calls are the members-API fetch and the per-member photo
+    download; neither runs during tests. All DB state lands in one
+    transaction (see apply_pass).
+    """
+    from web.app.db import get_conn
+
+    dest = dest or DEFAULT_DEST
+    dest.mkdir(parents=True, exist_ok=True)
+
+    try:
+        hits = fetch_members_json(url)
+    except Exception as e:
+        logger.error("members API fetch failed: %s", e)
+        raise
+
+    with get_conn() as conn:
+        summary = apply_pass(conn, hits, dest)
+
+    if summary["skipped"]:
+        print(f"SKIPPED: {summary['skipped']} "
+              f"({summary['hits']} API rows, {summary['matched']} matched). "
+              "is_current left exactly as the previous run set it.")
+        return
+
+    print(f"Matched {summary['matched']}/{summary['hits']} API members; "
+          f"downloaded {summary['downloaded']} portraits")
+    print(f"is_current reset: {summary['reset']} rows cleared before re-deriving")
+    print(f"is_current fallback: {summary['recent_true']} recent-sitting TRUE, "
+          f"{summary['marked_false']} FALSE")

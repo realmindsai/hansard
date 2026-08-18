@@ -324,6 +324,32 @@ class TestPartyOptions:
         assert counts["ZZFORMERP"] == 1
 
 
+class TestPartyFilterMatchesChipCounts:
+    def test_filtering_on_a_party_a_member_left_finds_them(
+            self, client, party_history_fixture):
+        """The chip counts come from speaker_parties, so the filter must too:
+        a chip for a party somebody has since LEFT otherwise renders with a
+        count and then filters to zero members. A floor-crosser is findable
+        under every party they sat for."""
+        r = client.get("/members?party=ZZFORMERP")
+        assert r.status_code == 200
+        assert "Fiona Crosstest" in r.text
+
+    def test_filtering_on_the_current_party_still_works(
+            self, client, party_history_fixture):
+        r = client.get("/members?party=ZZCURRENTP")
+        assert r.status_code == 200
+        assert "Fiona Crosstest" in r.text
+
+    def test_chip_count_and_filter_result_agree(self, client,
+                                                party_history_fixture):
+        from web.app.routers.speakers import _fetch_party_options, _fetch_speakers
+        chips, rest = _fetch_party_options()
+        counts = {row["party"]: row["n"] for row in chips + rest}
+        rows, total, *_ = _fetch_speakers(party=["ZZFORMERP"])
+        assert total == counts["ZZFORMERP"]
+
+
 class TestMachineFormats:
     def test_md_has_envelope_and_member_line(self, client, electorate_fixture):
         r = client.get("/members", params={"q": "zzfixelect", "format": "md"})
@@ -384,13 +410,25 @@ class TestMembersCacheBounds:
         speakers_router._clear_members_cache()
 
     def test_cap_drops_the_oldest_entry_first(self):
+        """Every timestamp here stays well inside the TTL, so the entry that
+        disappears can only have been dropped by the cap — an earlier version
+        of this test spread the inserts over 500 seconds and was really just
+        watching the expiry sweep."""
         import time as _time
         speakers_router._clear_members_cache()
         now = _time.monotonic()
+        span = speakers_router._MEMBERS_CACHE_MAX * 0.1  # 50s at MAX=500
+        assert span + 60 < speakers_router._MEMBERS_CACHE_TTL
         for i in range(speakers_router._MEMBERS_CACHE_MAX):
-            speakers_router._cache_put((f"q{i}",), now + i, ([], 0, "rate", 1, 1))
-        speakers_router._cache_put(("newest",), now + 10_000,
-                                   ([], 0, "rate", 1, 1))
+            speakers_router._cache_put((f"q{i}",), now + i * 0.1,
+                                       ([], 0, "rate", 1, 1))
+        assert (len(speakers_router._members_cache)
+                == speakers_router._MEMBERS_CACHE_MAX)
+        speakers_router._cache_put(("newest",), now + 60, ([], 0, "rate", 1, 1))
         assert ("q0",) not in speakers_router._members_cache
+        # everything else survived: this was the cap, not the expiry sweep
+        assert ("q1",) in speakers_router._members_cache
+        assert (f"q{speakers_router._MEMBERS_CACHE_MAX - 1}",) in \
+            speakers_router._members_cache
         assert ("newest",) in speakers_router._members_cache
         speakers_router._clear_members_cache()
