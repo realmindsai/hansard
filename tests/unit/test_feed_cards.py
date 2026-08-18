@@ -160,3 +160,49 @@ class TestChamberSource:
     def test_unknown_chamber_is_not_silently_called_assembly(self):
         rows = [dict(sp("A Member", "BILL A", SUBSTANTIVE, page_header=None), house=None)]
         assert build_debate_cards(rows)[0]["chamber"] is None
+
+
+class TestQuoteAttribution:
+    """A quote's byline must be the person who said it (2026-08-19 front-page
+    bug: the busiest contributor was an ALP minister, the chosen quote a
+    Liberal's — the card put her words under his name)."""
+
+    def test_byline_follows_the_quote_when_lead_has_no_usable_quote(self):
+        rows = [
+            sp("Enver Erdogan", "RACING BILL 2026", PROCEDURAL, party="ALP"),
+            sp("Enver Erdogan", "RACING BILL 2026", PROCEDURAL, party="ALP"),
+            sp("Enver Erdogan", "RACING BILL 2026", PROCEDURAL, party="ALP"),
+            sp("Bev McArthur", "RACING BILL 2026", SUBSTANTIVE, party="LIB",
+               electorate="Western Victoria",
+               quote="I am a Liberal, so the word 'company' holds no terrors for me."),
+        ]
+        card = build_debate_cards(rows)[0]
+        assert "no terrors" in card["quote"]
+        assert card["lead_speaker"] == "Bev McArthur"
+        assert card["party"] == "LIB"
+        assert card["electorate"] == "Western Victoria"
+        # Debate-level counts are unchanged by the byline switch.
+        assert card["contributions"] == 4
+        assert card["speaker_count"] == 2
+
+    def test_lead_speakers_own_quote_is_preferred(self):
+        rows = [
+            sp("Enver Erdogan", "RACING BILL 2026", SUBSTANTIVE, party="ALP",
+               quote="This bill modernises the governance of racing entities."),
+            sp("Enver Erdogan", "RACING BILL 2026", PROCEDURAL, party="ALP"),
+            sp("Bev McArthur", "RACING BILL 2026", SUBSTANTIVE, party="LIB",
+               quote="I am a Liberal, so the word 'company' holds no terrors for me."),
+        ]
+        card = build_debate_cards(rows)[0]
+        assert card["lead_speaker"] == "Enver Erdogan"
+        assert card["party"] == "ALP"
+        assert "modernises" in card["quote"]
+
+    def test_all_procedural_fallback_still_attributes_correctly(self):
+        rows = [
+            sp("Enver Erdogan", "RACING BILL 2026", PROCEDURAL, party="ALP"),
+            sp("Enver Erdogan", "RACING BILL 2026", PROCEDURAL, party="ALP"),
+        ]
+        card = build_debate_cards(rows)[0]
+        assert card["lead_speaker"] == "Enver Erdogan"
+        assert card["quote"]  # never quote-less

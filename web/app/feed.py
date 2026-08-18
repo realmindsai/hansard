@@ -69,14 +69,15 @@ def build_debate_cards(rows, limit: int | None = None) -> list[dict]:
 
         # A curated representative_quote is preferred, but only if it is not
         # itself boilerplate — several are tabling formulae. It is exempt from the
-        # length floor, being short on purpose; raw text is not.
+        # length floor, being short on purpose; raw text is not. Each candidate
+        # carries its own speech row: the byline must be the person who said it.
         curated = r.get("representative_quote")
         if curated and str(curated).strip():
-            card["_quotes"].append((str(curated).strip(), True))
+            card["_quotes"].append((str(curated).strip(), True, spk_key, r))
         # Strip Hansard's attribution preamble so the quote opens on substance.
         body = strip_speech_preamble(r.get("text"))
         if body:
-            card["_quotes"].append((body, False))
+            card["_quotes"].append((body, False, spk_key, r))
         if card["summary"] is None and r.get("summary"):
             card["summary"] = r["summary"]
 
@@ -101,10 +102,27 @@ def build_debate_cards(rows, limit: int | None = None) -> list[dict]:
             # also clear the length floor.
             return not is_procedural(text) if curated else is_quotable_text(text)
 
-        good = [text for text, curated in quotes if usable(text, curated)]
-        # Fall back to boilerplate only when a debate contains nothing else, so a
-        # card is never quote-less (the old bare-repeat card had no snippet).
-        card["quote"] = (good or [t for t, _ in quotes] or [""])[0]
+        # Quote selection order: the lead speaker's own usable quote, then any
+        # other member's usable quote, then the lead's boilerplate, then any
+        # boilerplate — a card is never quote-less. When the chosen quote is
+        # not the lead's, the byline SWITCHES to the quote's actual author:
+        # on a verbatim record, the name under a quote must be the person who
+        # said it (a real front-page card put a Liberal's words under the ALP
+        # minister who happened to be the debate's busiest contributor).
+        good_lead = [q for q in quotes if q[2] == lead_key and usable(q[0], q[1])]
+        good_other = [q for q in quotes if q[2] != lead_key and usable(q[0], q[1])]
+        any_lead = [q for q in quotes if q[2] == lead_key]
+        chosen = (good_lead or good_other or any_lead or quotes or [None])[0]
+        if chosen is None:
+            card["quote"] = ""
+        else:
+            card["quote"] = chosen[0]
+            if chosen[2] != lead_key:
+                author_row = chosen[3]
+                card["lead_speaker"] = author_row.get("speaker")
+                card["party"] = author_row.get("party")
+                card["electorate"] = author_row.get("electorate")
+                card["pdf_url"] = author_row.get("pdf_url") or card["pdf_url"]
         cards.append(card)
 
     cards.sort(key=lambda c: (-c["contributions"], c["title"] or ""))
