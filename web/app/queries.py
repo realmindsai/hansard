@@ -125,8 +125,10 @@ def fetch_speeches_by_ids(conn, ids: list[int]) -> list[dict]:
 
 # --- speaker identity ------------------------------------------------------
 
-_SPEAKER_COLS = """name, display_name, formal_name, party, electorate, houses,
-                   first_seen, last_seen, speech_count, sitting_days"""
+_SPEAKER_COLS = """name, display_name, party, electorate, houses,
+                   first_seen, last_seen, speech_count, sitting_days,
+                   speeches_per_sitting_day, house_sitting_days,
+                   is_current, portrait, pov_url"""
 
 
 def resolve_speaker(conn, query: str) -> dict:
@@ -205,11 +207,75 @@ def speaker_profile(conn, key: str, year: int | None = None) -> dict | None:
             ORDER BY date DESC NULLS LAST, sequence_id DESC LIMIT 10
         """, params)
         profile["recent"] = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("""
+            SELECT COUNT(DISTINCT (date, section_header)) AS n
+            FROM speeches WHERE speaker_key = %(key)s
+        """, params)
+        profile["debate_count"] = cur.fetchone()["n"]
+
+        cur.execute("""
+            SELECT role, first_seen, last_seen, speech_count
+            FROM speaker_roles WHERE speaker_key = %(key)s
+            ORDER BY first_seen
+        """, params)
+        profile["roles"] = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("""
+            SELECT i.target_key AS other_key,
+                   coalesce(sp.display_name, i.target_key) AS display_name,
+                   sp.party, count(*) AS n
+            FROM interjections i
+            LEFT JOIN speakers sp ON sp.name = i.target_key
+            WHERE i.interjector_key = %(key)s
+            GROUP BY 1, 2, 3 ORDER BY n DESC LIMIT 8
+        """, params)
+        gives = [dict(r) for r in cur.fetchall()]
+        cur.execute("""
+            SELECT i.interjector_key AS other_key,
+                   coalesce(sp.display_name, i.interjector_key) AS display_name,
+                   sp.party, count(*) AS n
+            FROM interjections i
+            LEFT JOIN speakers sp ON sp.name = i.interjector_key
+            WHERE i.target_key = %(key)s AND i.interjector_key IS NOT NULL
+            GROUP BY 1, 2, 3 ORDER BY n DESC LIMIT 8
+        """, params)
+        profile["interactions"] = {"gives": gives,
+                                   "receives": [dict(r) for r in cur.fetchall()]}
+
+        cur.execute("""
+            SELECT left(date, 7) AS bucket, count(*) AS n FROM speeches
+            WHERE speaker_key = %(key)s AND date IS NOT NULL AND date <> ''
+            GROUP BY 1 ORDER BY 1
+        """, params)
+        profile["monthly"] = [dict(r) for r in cur.fetchall()]
+
+        notable_base = ("SELECT id, date, section_header, activity_type "
+                        "FROM speeches WHERE speaker_key = %(key)s "
+                        "AND date IS NOT NULL AND date <> ''")
+        notable = {}
+        for label, order in (("first", "date, sequence_id"),
+                             ("last", "date DESC, sequence_id DESC"),
+                             ("longest", "length(text) DESC")):
+            cur.execute(f"{notable_base} ORDER BY {order} LIMIT 1", params)
+            row = cur.fetchone()
+            notable[label] = dict(row) if row else None
+        cur.execute("""
+            SELECT s.id, s.date, s.section_header, s.activity_type,
+                   count(*) AS n_interjections
+            FROM interjections i JOIN speeches s ON s.id = i.speech_id
+            WHERE i.target_key = %(key)s
+            GROUP BY 1, 2, 3, 4 ORDER BY n_interjections DESC LIMIT 1
+        """, params)
+        row = cur.fetchone()
+        notable["most_interjected"] = dict(row) if row else None
+        profile["notable"] = notable
     return profile
 
 
 def list_speeches(conn, key: str, date_from: str | None = None,
                   date_to: str | None = None, activity_type: str | None = None,
+                  section: str | None = None, newest_first: bool = False,
                   limit: int = 50, offset: int = 0) -> tuple[list[dict], int]:
     """Chronological speech index for one member (ids + summaries), with total."""
     key = canonical_key(key) or key
@@ -224,14 +290,18 @@ def list_speeches(conn, key: str, date_from: str | None = None,
     if activity_type:
         where.append("activity_type = %(activity_type)s")
         params["activity_type"] = activity_type
+    if section:
+        where.append("section_header = %(section)s")
+        params["section"] = section
     clause = " AND ".join(where)
+    order = "date DESC, sequence_id DESC" if newest_first else "date, sequence_id"
     with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(f"SELECT count(*) AS n FROM speeches WHERE {clause}", params)
         total = cur.fetchone()["n"]
         cur.execute(f"""
             SELECT id, date, section_header, activity_type, summary
             FROM speeches WHERE {clause}
-            ORDER BY date, sequence_id
+            ORDER BY {order}
             LIMIT %(limit)s OFFSET %(offset)s
         """, params)
         rows = [dict(r) for r in cur.fetchall()]
