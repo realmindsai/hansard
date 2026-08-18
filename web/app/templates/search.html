@@ -94,7 +94,13 @@
           <span class="vh-eyebrow" style="color:var(--vh-ink)">Results</span>
         </div>
         <div id="search-results">
-          {% include "partials/search_results.html" %}
+          {# suppress_year_chart: the partial's trailing chart is its htmx
+             out-of-band payload. Inline on first paint it would duplicate the
+             sidebar chart (two id="year-chart" divs; the OOB swap then only
+             updates the first and the sidebar goes stale). #}
+          {% with suppress_year_chart = true %}
+            {% include "partials/search_results.html" %}
+          {% endwith %}
         </div>
       </section>
 

@@ -59,5 +59,7 @@
 {% endif %}
 
 {# Out-of-band swap: keeps the sidebar chart in step with these results, so it
-   can never describe the previous query (hansard-4ra). #}
-{% include "partials/year_chart.html" %}
+   can never describe the previous query (hansard-4ra). Suppressed when this
+   partial is included inline in search.html, whose sidebar already carries
+   the chart — see suppress_year_chart there. #}
+{% if not suppress_year_chart %}{% include "partials/year_chart.html" %}{% endif %}

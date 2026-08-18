@@ -78,3 +78,15 @@ class TestHybridSearchFilters:
         results = hybrid_search(pg_conn, "parliament", limit=5)
         for r in results:
             assert "party" in r  # key must exist (value may be None)
+
+
+class TestYearChartSingleInstance:
+    """The results partial appends the year chart as its htmx OOB payload;
+    when that partial is included inline on the initial GET, the chart must
+    be suppressed or the page carries two id="year-chart" divs — visibly
+    duplicated, and the OOB swap then updates only the first (2026-08-19)."""
+
+    def test_initial_search_page_has_exactly_one_chart(self, client):
+        resp = client.get("/search")
+        assert resp.status_code == 200
+        assert resp.text.count('id="year-chart"') == 1
