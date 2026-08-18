@@ -25,6 +25,8 @@ import logging
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
+from hansard.names import canonical_key
+
 from . import aiformat
 from . import queries
 from .bills import fetch_bills, fetch_bill
@@ -172,17 +174,21 @@ def search_hansard(query: str, mode: str = "semantic",
     speech_ids and citations — follow up with get_speech for full text.
 
     mode: 'semantic' (meaning), 'keyword' (hybrid), or 'exact' (verbatim
-    phrase — use this to verify quotes). Filters: speaker (name substring),
-    party (e.g. 'ALP'), house ('assembly'/'council'), activity_type (e.g.
-    'Questions without notice'), date_from/date_to (YYYY-MM-DD).
+    phrase — use this to verify quotes). Filters: speaker (a member's name —
+    any spelling; names are canonicalised before matching, so apostrophe
+    variants and party-suffixed spellings all resolve to the same member —
+    use resolve_speaker first if unsure), party (e.g. 'ALP'), house
+    ('assembly'/'council'), activity_type (e.g. 'Questions without notice'),
+    date_from/date_to (YYYY-MM-DD).
     """
     limit = max(1, min(int(limit), SEARCH_LIMIT_MAX))
     offset = max(0, int(offset))
     chamber = [house.lower()] if house else []
+    speaker_key = canonical_key((speaker or "").strip()) or None if speaker else None
     with get_conn() as conn:
         rows = hybrid_search(
             conn, query,
-            speaker=(speaker or "").strip() or None,
+            speaker_key=speaker_key,
             chamber=chamber,
             party=[party] if party else [],
             mode=mode if mode in ("semantic", "keyword", "exact") else "semantic",

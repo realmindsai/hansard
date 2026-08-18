@@ -1,6 +1,8 @@
 from typing import List
 from fastapi import APIRouter, Request, Form, Query
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from hansard.names import canonical_key
+
 from ..search import hybrid_search
 from ..db import get_conn
 from ..templates_config import templates
@@ -80,7 +82,7 @@ def search_page(
         with get_conn() as conn:
             results = hybrid_search(
                 conn, q,
-                speaker=speaker.strip() or None,
+                speaker_key=canonical_key(speaker.strip()) or None if speaker.strip() else None,
                 chamber=chamber, party=party, mode=mode, limit=limit,
             )
         stats = corpus_stats()
@@ -116,7 +118,7 @@ def do_search(
     with get_conn() as conn:
         results = hybrid_search(
             conn, q,
-            speaker=speaker.strip() or None,
+            speaker_key=canonical_key(speaker.strip()) or None if speaker.strip() else None,
             chamber=chamber,
             era=era,
             party=party,

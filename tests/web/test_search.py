@@ -25,9 +25,9 @@ class TestHybridSearch:
         results = hybrid_search(pg_conn, "parliament", limit=3)
         assert len(results) <= 3
 
-    def test_hybrid_search_speaker_filter(self, pg_conn, encoder_available):
-        # Should not crash with a speaker filter; result count is unrestricted
-        results = hybrid_search(pg_conn, "parliament", speaker="Hon")
+    def test_hybrid_search_speaker_key_filter(self, pg_conn, encoder_available):
+        # Should not crash with a speaker_key filter; result count is unrestricted
+        results = hybrid_search(pg_conn, "parliament", speaker_key="hon")
         assert isinstance(results, list)
 
     def test_hybrid_search_empty_query_doesnt_crash(self, pg_conn, encoder_available):

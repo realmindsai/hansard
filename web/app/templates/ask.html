@@ -52,10 +52,16 @@
     instead of silently buying another answer (hansard-rv9).
   #}
   <h1 class="vh-display" style="font-size:40px;font-style:italic;margin:0 0 8px">{{ q }}</h1>
+  {% if speaker_display %}
+  <div class="vh-chip" style="margin-bottom:12px">
+    scoped to {{ speaker_display }}
+    <a href="/ask?q={{ q | urlencode }}" class="vh-link" title="Remove scope">&times;</a>
+  </div>
+  {% endif %}
   <div class="vh-meta" style="margin-bottom:28px">
     Answered {{ cached_at | human_date }}
     <span style="color:var(--vh-rule)">·</span>
-    <a href="/ask?q={{ q | urlencode }}&amp;refresh=1" class="vh-link">Ask again</a>
+    <a href="/ask?q={{ q | urlencode }}{% if speaker_key %}&amp;speaker={{ speaker_key | urlencode }}{% endif %}&amp;refresh=1" class="vh-link">Ask again</a>
     <span style="color:var(--vh-rule)">·</span>
     <a href="/about-data" class="vh-link">how this works &amp; limits</a>
   </div>
@@ -75,6 +81,12 @@
 
   {% else %}
   <h1 class="vh-display" style="font-size:40px;font-style:italic;margin:0 0 8px">{{ q }}</h1>
+  {% if speaker_display %}
+  <div class="vh-chip" style="margin-bottom:12px">
+    scoped to {{ speaker_display }}
+    <a href="/ask?q={{ q | urlencode }}" class="vh-link" title="Remove scope">&times;</a>
+  </div>
+  {% endif %}
   <div class="vh-meta" style="margin-bottom:28px">
     Asked just now
     <span style="color:var(--vh-rule)">·</span>
@@ -107,7 +119,7 @@
 
     var fd = new FormData();
     fd.append('q', q);
-    fd.append('speaker', '');
+    fd.append('speaker', {{ speaker_key|tojson }});
 
     fetch('/ask', { method: 'POST', body: fd })
       .then(function(res) {

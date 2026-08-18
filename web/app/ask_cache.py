@@ -25,17 +25,26 @@ _WHITESPACE = re.compile(r"\s+")
 _CITATION = re.compile(r"\[(\d{1,3})\]")
 
 
-def normalise_question(question: str | None) -> str:
+def normalise_question(question: str | None, speaker_key: str | None = None) -> str:
     """Key form of a question: trimmed, whitespace-collapsed, casefolded.
 
     Deliberately conservative — punctuation is left alone. Stripping a trailing
     "?" would merge questions the user may have meant differently, and the cost
     of a cache miss is one generation, whereas a wrong hit shows someone an
     answer to a question they did not ask.
+
+    When `speaker_key` is given, the question is scoped to one member — the
+    same question asked unscoped and scoped to a member is a different answer
+    (different retrieved excerpts), so it must not share a cache key. The
+    scope is prefixed rather than appended so a scoped and unscoped key can
+    never collide via string concatenation of the question text itself.
     """
     if not question:
         return ""
-    return _WHITESPACE.sub(" ", question).strip().casefold()
+    base = _WHITESPACE.sub(" ", question).strip().casefold()
+    if not base:
+        return ""
+    return f"speaker:{speaker_key}|{base}" if speaker_key else base
 
 
 def corpus_fingerprint_sql() -> str:
@@ -91,9 +100,14 @@ def corpus_fingerprint(conn) -> str:
         return cur.fetchone()[0]
 
 
-def lookup(conn, question: str) -> dict | None:
-    """Return a cached answer for this question at the current corpus, or None."""
-    key = normalise_question(question)
+def lookup(conn, question: str, speaker_key: str | None = None) -> dict | None:
+    """Return a cached answer for this question at the current corpus, or None.
+
+    `speaker_key` must match whatever scope the answer was stored under
+    (see `normalise_question`) — a member-scoped question and the same
+    question asked unscoped are different answers.
+    """
+    key = normalise_question(question, speaker_key)
     if not key:
         return None
     with conn.cursor() as cur:
@@ -104,9 +118,9 @@ def lookup(conn, question: str) -> dict | None:
     return {"answer": row[0], "citations_html": row[1], "created_at": row[2]}
 
 
-def store(conn, question: str, answer: str, citations_html: str) -> None:
+def store(conn, question: str, answer: str, citations_html: str, speaker_key: str | None = None) -> None:
     """Persist an answer. Best-effort: caching must never break a response."""
-    key = normalise_question(question)
+    key = normalise_question(question, speaker_key)
     if not key or not answer:
         return
     with conn.cursor() as cur:

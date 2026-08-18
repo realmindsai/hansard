@@ -28,7 +28,7 @@ def hybrid_search(
     conn,
     query: str,
     *,
-    speaker: str | None = None,
+    speaker_key: str | None = None,
     chamber: list[str] | None = None,
     era: list[str] | None = None,
     party: list[str] | None = None,
@@ -45,16 +45,25 @@ def hybrid_search(
 
     candidates = limit * 4
 
-    speaker_filter = (
-        "AND metadata->>'speaker' ILIKE %(speaker_pattern)s" if speaker else ""
-    )
     params: dict = {
         "query": query,
         "candidates": candidates,
         "limit": limit,
     }
-    if speaker:
-        params["speaker_pattern"] = f"%{speaker}%"
+
+    # Scope the candidate pool to one member's speeches. speaker_key must be
+    # the canonical join key (hansard.names.canonical_key), not a raw display
+    # spelling — a raw spelling with an apostrophe/party-suffix variant would
+    # silently match zero speeches via the old ILIKE-on-metadata mechanism
+    # this replaces. Canonicalise defensively here so a caller that forgot to
+    # canonicalise still gets a match rather than a silent empty result.
+    speaker_filter = (
+        "AND speech_id IN (SELECT id FROM speeches WHERE speaker_key = %(speaker_key)s)"
+        if speaker_key else ""
+    )
+    if speaker_key:
+        from hansard.names import canonical_key
+        params["speaker_key"] = canonical_key(speaker_key) or speaker_key
 
     # ---- speech-level filters (applied after speeches JOIN) ----
     speech_where_parts: list[str] = []

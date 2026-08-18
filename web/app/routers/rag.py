@@ -8,6 +8,8 @@ from ..config import settings
 from ..rate_limit import allow
 from ..templates_config import templates
 from .. import ask_cache
+from .. import queries
+from hansard.names import canonical_key
 from markupsafe import Markup
 import httpx
 import llm
@@ -52,28 +54,59 @@ def _friendly_error_stream():
 
 
 
+def _resolve_speaker_display(conn, speaker_key: str) -> str:
+    """Display name for a "scoped to {display_name}" chip; falls back to the
+    raw key if the key doesn't resolve (e.g. a stale/mistyped link)."""
+    try:
+        out = queries.resolve_speaker(conn, speaker_key)
+    except Exception:
+        logger.exception("speaker resolution failed for %r", speaker_key)
+        return speaker_key
+    if out["verdict"] == "matched":
+        c = out["candidates"][0]
+        return c.get("display_name") or c["name"]
+    return speaker_key
+
+
 @router.get("/ask", response_class=HTMLResponse)
-def ask_page(request: Request, q: str = "", refresh: int = 0):
+def ask_page(request: Request, q: str = "", refresh: int = 0, speaker: str = ""):
     """Render the Ask page.
 
     Serves a stored answer when one exists for this question at the current
     corpus, so a back-navigation or a shared link does not silently re-run the
     pipeline and buy another answer (hansard-rv9). `?refresh=1` forces a fresh
     generation — that is the only thing that should.
+
+    `?speaker=<canonical key>` scopes the question to one member (the key
+    comes from a link on that member's profile page); the page renders a
+    "scoped to {display_name}" chip with an × to drop back to the unscoped
+    question.
     """
+    speaker_key = canonical_key(speaker.strip()) or None if speaker.strip() else None
+    speaker_display = None
     cached = None
     if q and not refresh:
         try:
             with get_conn() as conn:
-                cached = ask_cache.lookup(conn, q)
+                cached = ask_cache.lookup(conn, q, speaker_key=speaker_key)
+                if speaker_key:
+                    speaker_display = _resolve_speaker_display(conn, speaker_key)
         except Exception:
             # A cache miss and a broken cache should look the same to the user.
             logger.exception("ask cache lookup failed for %r", q)
+    elif speaker_key:
+        try:
+            with get_conn() as conn:
+                speaker_display = _resolve_speaker_display(conn, speaker_key)
+        except Exception:
+            logger.exception("speaker resolution failed for %r", speaker_key)
 
     context = {
         "q": q,
         "active_nav": "ask",
         "compact_header": True,
+        "speaker_key": speaker_key or "",
+        "speaker_display": speaker_display,
         "cached_answer": ask_cache.render_answer_html(cached["answer"]) if cached else None,
         "cached_citations": Markup(cached["citations_html"] or "") if cached else None,
         "cached_at": cached["created_at"] if cached else None,
@@ -87,9 +120,14 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
     if not allow(ip, settings.rag_rate_limit_seconds):
         return HTMLResponse("<p>Rate limited — please wait a few seconds.</p>", status_code=429)
 
+    # The `speaker` form field carries a canonical key from the profile-page
+    # link (see ask.html); canonicalise defensively so a raw display spelling
+    # still scopes correctly instead of silently matching nothing.
+    speaker_key = canonical_key(speaker.strip()) or None if speaker.strip() else None
+
     try:
         with get_conn() as conn:
-            chunks = hybrid_search(conn, q, speaker=speaker.strip() or None, limit=10)
+            chunks = hybrid_search(conn, q, speaker_key=speaker_key, limit=10)
     except Exception as e:
         # Embed endpoint or DB failure — without this, the user gets a raw 500
         # and nobody is told.
@@ -215,7 +253,7 @@ def ask(request: Request, q: str = Form(...), speaker: str = Form(default="")):
             if answer:
                 try:
                     with get_conn() as conn:
-                        ask_cache.store(conn, q, answer, citations_html)
+                        ask_cache.store(conn, q, answer, citations_html, speaker_key=speaker_key)
                 except Exception:
                     # Caching is an optimisation; never let it break a response
                     # the user has already received.
