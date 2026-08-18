@@ -1,0 +1,40 @@
+from hansard.roles import parse_preamble, merge_roles
+
+def test_electorate_and_roles():
+    p = parse_preamble("Anthony CARBINES (Ivanhoe – Leader of the House, "
+                       "Minister for Police) (09:39): I move —")
+    assert p.electorate == "Ivanhoe"
+    assert p.roles == ["Leader of the House", "Minister for Police"]
+
+def test_electorate_only():
+    p = parse_preamble("Bev McARTHUR (Western Victoria) (10:02): Thank you.")
+    assert p.electorate == "Western Victoria"
+    assert p.roles == []
+
+def test_em_dash_variant():
+    p = parse_preamble("Jacinta ALLAN (Bendigo East — Premier) (14:00): …")
+    assert p.electorate == "Bendigo East"
+    assert p.roles == ["Premier"]
+
+def test_time_only_parenthetical_is_not_electorate():
+    # The SPEAKER has no electorate parenthetical; the first paren is the time.
+    assert parse_preamble("The SPEAKER (09:32): Order!") is None
+
+def test_no_preamble():
+    assert parse_preamble("I rise to speak on the bill.") is None
+
+def test_merge_roles_ranges_and_clean_electorate():
+    rows = [
+        {"speaker_key": "anthony carbines", "date": "2023-02-01",
+         "text": "Anthony CARBINES (Ivanhoe – Minister for Police) (09:00): A."},
+        {"speaker_key": "anthony carbines", "date": "2024-06-01",
+         "text": "Anthony CARBINES (Ivanhoe – Minister for Police) (09:00): B."},
+        {"speaker_key": "anthony carbines", "date": "2022-01-01",
+         "text": "Anthony CARBINES (Ivanhoe) (09:00): C."},
+    ]
+    roles, electorates = merge_roles(rows)
+    assert roles == [{"speaker_key": "anthony carbines",
+                      "role": "Minister for Police",
+                      "first_seen": "2023-02-01", "last_seen": "2024-06-01",
+                      "speech_count": 2}]
+    assert electorates == {"anthony carbines": "Ivanhoe"}
