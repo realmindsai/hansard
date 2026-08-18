@@ -241,6 +241,25 @@ def mine_roles_cmd():
         conn.close()
 
 
+@cli.command("fetch-portraits")
+@click.option("--dest", default=None, type=click.Path(path_type=Path),
+              help="Directory to write portrait JPGs into (default web/app/static/portraits/).")
+def fetch_portraits_cmd(dest):
+    """Fetch current-member portraits, is_current, and pov_url from the Parliament API.
+
+    Run after rebuild-speakers — matching depends on speakers.name existing.
+    Never hotlinks; per-member failures (missing image field, download error)
+    are logged and skipped, not fatal to the run.
+    """
+    import sys
+    from pathlib import Path as _Path
+    repo_root = str(_Path(__file__).resolve().parents[3])
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from web.db.fetch_portraits import run
+    run(dest=dest)
+
+
 @cli.command("mine-interjections")
 def mine_interjections_cmd():
     """Rebuild interjections by mining speech text.
