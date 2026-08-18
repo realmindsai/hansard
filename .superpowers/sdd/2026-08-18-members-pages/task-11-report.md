@@ -4,9 +4,7 @@
 
 ## Commit
 
-- `<FIX-HASH>` — `feat: member profile — roles, activity, topics, notable, interactions, scoped ask`
-
-(Hash filled in below after commit; see `git log --oneline -1` on `worktree-members-pages`.)
+- `6a30ed7` — `feat: member profile — roles, activity, topics, notable, interactions, scoped ask`
 
 ## What landed
 
