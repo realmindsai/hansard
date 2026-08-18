@@ -300,3 +300,35 @@ def rebuild_speakers(conn) -> int:
         for (key, year), n in year_counts.items():
             cur.execute(_INSERT_YEAR_COUNTS_SQL, {"speaker_key": key, "year": year, "n": n})
     return len(speakers)
+
+
+_ROLE_SOURCE_SQL = """
+SELECT speaker_key, date, left(text, 300) AS text
+FROM speeches
+WHERE source_method = 'api' AND speaker_key IS NOT NULL AND speaker_key <> ''
+  AND date IS NOT NULL AND date <> '';
+"""
+
+
+def rebuild_roles(conn) -> int:
+    """Wipe and rebuild speaker_roles from speech preambles; also rewrite
+    speakers.electorate with the mined clean value. No commit."""
+    from hansard.roles import merge_roles
+
+    with conn.cursor() as cur:
+        cur.execute(_ROLE_SOURCE_SQL)
+        cols = [d[0] for d in cur.description]
+        rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+        roles, electorates = merge_roles(rows)
+        cur.execute("DELETE FROM speaker_roles;")
+        for r in roles:
+            cur.execute("""
+                INSERT INTO speaker_roles
+                    (speaker_key, role, first_seen, last_seen, speech_count)
+                VALUES (%(speaker_key)s, %(role)s, %(first_seen)s,
+                        %(last_seen)s, %(speech_count)s)
+            """, r)
+        for key, elec in electorates.items():
+            cur.execute("UPDATE speakers SET electorate = %s WHERE name = %s",
+                        [elec, key])
+    return len(roles)

@@ -215,5 +215,31 @@ def rebuild_speakers_cmd(ctx):
         conn.close()
 
 
+@cli.command("mine-roles")
+def mine_roles_cmd():
+    """Rebuild speaker_roles + clean electorates from speech preambles.
+
+    Run after rebuild-speakers — depends on speeches.speaker_key already
+    being populated by that command's canonical_key sweep.
+    """
+    import psycopg2
+    from hansard.extract.store import rebuild_roles
+
+    dsn = os.environ.get(
+        "HANSARD_PG_DSN",
+        "host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev",
+    )
+    conn = psycopg2.connect(dsn)
+    try:
+        n = rebuild_roles(conn)
+        conn.commit()
+        click.echo(f"speaker_roles rebuilt: {n} rows")
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 if __name__ == "__main__":
     cli()

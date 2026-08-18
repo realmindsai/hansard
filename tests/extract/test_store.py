@@ -7,6 +7,7 @@ from hansard.extract.store import (
     log_attempt_started, log_attempt_failed, log_attempt_completed, pending_dates,
 )
 from hansard.extract.store import rebuild_speakers
+from hansard.extract.store import rebuild_roles
 
 
 def _ref(seq=1, uuid="abc-123", doc=1):
@@ -148,3 +149,69 @@ def test_rebuild_speakers_preserves_is_current_across_rebuild(conn):
         cur.execute("SELECT is_current FROM speakers WHERE name = 'test member'")
         (is_current,) = cur.fetchone()
     assert is_current is True
+
+
+def test_rebuild_roles_creates_ranges_and_cleans_electorate(conn):
+    """hansard-role: rebuild_roles mines speaker_roles from speech preambles
+    and rewrites speakers.electorate to the clean (dash-stripped) value."""
+    preamble1 = (
+        "Ms TEST MEMBER (Testville – Minister for Widgets) (10:00): "
+        "I move that this bill be read a second time."
+    )
+    preamble2 = (
+        "Ms TEST MEMBER (Testville – Minister for Widgets) (10:05): "
+        "Further remarks on the same matter."
+    )
+    upsert_speech(
+        conn, _ref(seq=30, uuid="u30", doc=1),
+        SpeechDetail(body_text=preamble1, speaker_formal="Test MEMBER",
+                     speaker_electorate="Testville", time_of_day="10:00"),
+        raw_html_path="d",
+    )
+    r2 = SpeechRef(
+        api_uuid="u31", api_doc_index=1, sequence_id=31,
+        house="Legislative Assembly", speaker_name="Test Member",
+        speaker_party="LIB", activity_type="Bills",
+        debate_title="OTHER", pdf_url="https://e/y.pdf",
+        sitting_date=date(2099, 1, 2),
+    )
+    upsert_speech(
+        conn, r2,
+        SpeechDetail(body_text=preamble2, speaker_formal="Test MEMBER",
+                     speaker_electorate="Testville", time_of_day="10:05"),
+        raw_html_path="e",
+    )
+
+    # rebuild_roles reads speeches.speaker_key, which is only populated by the
+    # canonical_key sweep the `rebuild-speakers` CLI command runs before calling
+    # store.rebuild_speakers — reproduce that step here rather than in store.rebuild_speakers.
+    rebuild_speakers(conn)
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE speeches SET speaker_key = 'test member' "
+            "WHERE date >= '2099-01-01' AND speaker = 'Test Member'"
+        )
+        # Fixture: dirty electorate (as it would look before roles are mined).
+        cur.execute(
+            "UPDATE speakers SET electorate = 'Testville – Minister for Widgets' "
+            "WHERE name = 'test member'"
+        )
+
+    n = rebuild_roles(conn)
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT role, first_seen, last_seen, speech_count FROM speaker_roles "
+            "WHERE speaker_key = 'test member'"
+        )
+        rows = cur.fetchall()
+        cur.execute("SELECT electorate FROM speakers WHERE name = 'test member'")
+        (electorate,) = cur.fetchone()
+
+    assert n == 1
+    assert len(rows) == 1
+    role, first_seen, last_seen, speech_count = rows[0]
+    assert role == "Minister for Widgets"
+    assert first_seen == "2099-01-01" and last_seen == "2099-01-02"
+    assert speech_count == 2
+    assert electorate == "Testville"
