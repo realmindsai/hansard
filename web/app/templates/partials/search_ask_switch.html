@@ -1,0 +1,49 @@
+{#
+  Search / Ask distinction (hansard-3cs).
+
+  Two entry points existed with nothing anywhere saying how they differ. The
+  distinction worth stating is not "one uses AI" — it is what you can rely on:
+  search returns the record and asserts nothing; ask writes prose about the
+  record and can be wrong. On a corpus whose entire value is verbatim fidelity,
+  that is the difference that decides which one a reader should be using.
+
+  Rendered on both pages from one file so the two descriptions cannot drift
+  apart into contradicting each other.
+
+  Param: `here` — "search" or "ask".
+#}
+<div class="vh-switch">
+  <div class="vh-switch__opt {% if here == 'search' %}vh-switch__opt--on{% endif %}">
+    <div class="vh-switch__head">
+      {% if here == 'search' %}
+      <span class="vh-switch__name">Search</span>
+      <span class="vh-switch__you">you are here</span>
+      {% else %}
+      <a class="vh-switch__name vh-link" href="/search">Search</a>
+      {% endif %}
+    </div>
+    <p class="vh-switch__body">
+      Returns passages from the record, ranked. It never writes prose and never
+      draws a conclusion — every word you read is Hansard&#8217;s. Use it when you
+      want the evidence itself, or to check something an answer told you.
+    </p>
+  </div>
+
+  <div class="vh-switch__opt {% if here == 'ask' %}vh-switch__opt--on{% endif %}">
+    <div class="vh-switch__head">
+      {% if here == 'ask' %}
+      <span class="vh-switch__name">Ask</span>
+      <span class="vh-switch__you">you are here</span>
+      {% else %}
+      <a class="vh-switch__name vh-link" href="/ask">Ask</a>
+      {% endif %}
+      <span class="vh-generated">generated</span>
+    </div>
+    <p class="vh-switch__body">
+      Reads the passages search would return and writes an answer with citations.
+      The citations are Hansard; the prose around them is generated, can miss
+      relevant material, and can be wrong. Use it to get oriented, then open a
+      citation before relying on anything.
+    </p>
+  </div>
+</div>

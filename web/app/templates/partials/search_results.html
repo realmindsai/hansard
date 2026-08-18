@@ -57,3 +57,7 @@
 {% elif query %}
 <p class="vh-meta" style="padding:40px 0;text-align:center">No results for &#34;{{ query }}&#34;</p>
 {% endif %}
+
+{# Out-of-band swap: keeps the sidebar chart in step with these results, so it
+   can never describe the previous query (hansard-4ra). #}
+{% include "partials/year_chart.html" %}

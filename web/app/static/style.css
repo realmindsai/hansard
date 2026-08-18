@@ -198,6 +198,160 @@ body {
   color: var(--vh-white);
 }
 
+/* Chamber chips on a bill page are filters (hansard-aaq). They used to look
+   interactive and do nothing, which is why readers asked what they meant — so
+   the interactive ones now carry the affordances of a control: pointer, hover,
+   a visible focus ring, and a filled state when they are the active filter. */
+.vh-chip--filter {
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.vh-chip--filter:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.vh-chip--filter:focus-visible {
+  outline: 2px solid var(--vh-ink);
+  outline-offset: 2px;
+}
+.vh-chip--on {
+  background: currentColor;
+  border-color: currentColor;
+}
+.vh-chip--on::after {
+  content: "×";
+  font-size: 13px;
+  line-height: 1;
+}
+/* The label needs to invert against the filled background; currentColor drives
+   the fill, so the text is painted by the page ground instead. */
+.vh-chip--on { color: var(--vh-council); }
+.vh-chip--on, .vh-chip--on::after { -webkit-text-fill-color: var(--vh-page); }
+.vh-chip--assembly.vh-chip--on { color: var(--vh-assembly); }
+
+.vh-scope-note {
+  font-family: var(--vh-sans);
+  font-size: 12px;
+  color: var(--vh-ink-2);
+  background: var(--vh-rule-soft, rgba(0, 0, 0, 0.03));
+  border-left: 2px solid var(--vh-council);
+  padding: 7px 10px;
+  margin: 10px 0 0;
+  max-width: 62ch;
+}
+
+.vh-verify-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  font-family: var(--vh-sans);
+  font-size: 13px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 4px 16px;
+}
+.vh-verify-list li { padding: 2px 0; }
+
+/* -------- Search / Ask distinction (hansard-3cs) -------- */
+.vh-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  border: 1px solid var(--vh-rule);
+  border-radius: 4px;
+  margin-bottom: 24px;
+  overflow: hidden;
+}
+.vh-switch__opt { padding: 14px 16px; }
+.vh-switch__opt + .vh-switch__opt { border-left: 1px solid var(--vh-rule); }
+.vh-switch__opt--on { background: var(--vh-card); }
+.vh-switch__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.vh-switch__name {
+  font-family: var(--vh-sans);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.vh-switch__you {
+  font-family: var(--vh-sans);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vh-mute);
+}
+.vh-switch__body {
+  font-family: var(--vh-sans);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--vh-ink-2);
+  margin: 0;
+  max-width: 46ch;
+}
+/* The one thing on the page that says "this part can be wrong". */
+.vh-generated {
+  font-family: var(--vh-sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vh-assembly);
+  border: 1px solid currentColor;
+  border-radius: var(--vh-r-pill);
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .vh-switch { grid-template-columns: 1fr; }
+  .vh-switch__opt + .vh-switch__opt {
+    border-left: 0;
+    border-top: 1px solid var(--vh-rule);
+  }
+}
+
+/* -------- Search mode selector (hansard-b3c) -------- */
+.vh-mode {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  margin: 0;
+  border: 0;
+  background: var(--vh-stone);
+  border-radius: 3px;
+}
+.vh-mode__opt {
+  font-family: var(--vh-sans);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 2px;
+  cursor: pointer;
+  color: var(--vh-ink-2);
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.vh-mode__opt input { position: absolute; opacity: 0; pointer-events: none; }
+.vh-mode__opt:hover { color: var(--vh-ink); }
+.vh-mode__opt--on {
+  background: var(--vh-ink);
+  color: var(--vh-page);
+}
+/* Focus lands on the visually-hidden radio, so the ring is drawn on its label. */
+.vh-mode__opt:focus-within {
+  outline: 2px solid var(--vh-council);
+  outline-offset: 1px;
+}
+.vh-mode__note {
+  font-family: var(--vh-sans);
+  font-size: 12px;
+  color: var(--vh-mute);
+  margin: 8px 0 0;
+  max-width: 62ch;
+}
+
 /* -------- Links -------- */
 .vh-link {
   color: var(--vh-council);

@@ -40,6 +40,69 @@ def fetch_debate(conn, sitting_date: str, section: str) -> list[dict]:
         return _dict_rows(cur)
 
 
+_FULL_COLS = """
+    s.id, s.speaker, s.text, s.date, s.sequence_id, s.section_header,
+    s.activity_type, s.house, s.pdf_url, s.filename,
+    sp.party, sp.electorate,
+    coalesce(sp.display_name, s.speaker) AS display_name
+"""
+
+
+def fetch_sitting_speeches(conn, sitting_date: str) -> list[dict]:
+    """Every contribution made on one sitting day, in spoken order per chamber.
+
+    The copy-for-AI target for a sitting day (hansard-8no). Distinct from
+    sittings.fetch_day, which returns one summary row per debate: that is the
+    index, and a control labelled "copy this sitting" that returns the index
+    hands an AI a table of contents it cannot tell is incomplete.
+
+    Grouping by house before sequence keeps each chamber's day contiguous —
+    the two chambers sit simultaneously, so a pure sequence_id sort interleaves
+    them into a transcript that never happened.
+    """
+    with conn.cursor() as cur:
+        cur.execute(f"""
+            SELECT {_FULL_COLS}
+            FROM speeches s
+            LEFT JOIN speakers sp ON s.speaker_key = sp.name
+            WHERE s.date = %s AND s.text <> ''
+            ORDER BY coalesce(nullif(s.house, ''), 'zzz'), s.sequence_id
+        """, [sitting_date])
+        return _dict_rows(cur)
+
+
+def fetch_bill_speeches(conn, title: str,
+                        speaker_key: str | None = None) -> list[dict]:
+    """Every contribution to one bill, ordered to match the bill page.
+
+    Ordered by the legislative stage rank the page renders, then chronologically
+    within a stage. Rows whose activity_type is outside STAGE_ORDER sort last
+    rather than being dropped — the bill page renders them under "Also raised
+    in", and a copy that omitted them would be a quieter version of the same
+    bug this endpoint exists to fix.
+    """
+    from web.app.bills import STAGE_ORDER
+
+    # speaker_key scopes the result to one member's contributions to this bill
+    # (hansard-ypk) — the question a reader is actually asking when they click a
+    # name under "Members who spoke".
+    clause = " AND s.speaker_key = %s" if speaker_key else ""
+    params = [title] + ([speaker_key] if speaker_key else []) \
+        + [list(STAGE_ORDER), list(STAGE_ORDER)]
+    with conn.cursor() as cur:
+        cur.execute(f"""
+            SELECT {_FULL_COLS}
+            FROM speeches s
+            LEFT JOIN speakers sp ON s.speaker_key = sp.name
+            WHERE s.section_header = %s AND s.text <> ''{clause}
+            ORDER BY coalesce(
+                         array_position(%s, s.activity_type),
+                         array_length(%s, 1) + 1),
+                     s.date, s.sequence_id
+        """, params)
+        return _dict_rows(cur)
+
+
 def fetch_speeches_by_ids(conn, ids: list[int]) -> list[dict]:
     """Full verbatim speeches with metadata, in the order requested."""
     if not ids:

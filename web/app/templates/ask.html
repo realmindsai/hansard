@@ -6,6 +6,7 @@
   <div class="vh-eyebrow" style="margin-bottom:10px">Ask the record</div>
 
   {% if not q %}
+  {% with here = "ask" %}{% include "partials/search_ask_switch.html" %}{% endwith %}
   <form action="/ask" method="get">
     <div style="display:flex;gap:12px">
       <input type="text" name="q" id="ask-input"
@@ -60,8 +61,13 @@
   </div>
 
   <div class="vh-ask-answer">
+    {# The "generated" mark travels with the answer, not just the empty page
+       (hansard-3cs). A shared link or a back-navigation lands here directly,
+       and this prose is the part that can be wrong. #}
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
       <span class="vh-eyebrow" style="color:var(--vh-ink)">Answer</span>
+      <span class="vh-generated">generated</span>
+      <span class="vh-meta" style="font-size:11px">the citations below are the verbatim part</span>
     </div>
     <p class="vh-ask-answer__text">{{ cached_answer }}</p>
   </div>
@@ -81,6 +87,8 @@
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
       <span class="vh-live-dot" id="stream-dot"></span>
       <span class="vh-eyebrow" style="color:var(--vh-ink)" id="stream-status">Answer &middot; streaming&hellip;</span>
+      <span class="vh-generated">generated</span>
+      <span class="vh-meta" style="font-size:11px">the citations below are the verbatim part</span>
     </div>
     <p class="vh-ask-answer__text" id="stream-text">
       <span class="vh-ask-cursor" id="stream-cursor"></span>

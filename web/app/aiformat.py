@@ -27,6 +27,13 @@ VERBATIM_CAVEAT = ("These are verbatim parliamentary records. "
 
 DEBATE_TURNS_PER_PART = 40
 
+# Every bill output carries this, whether it is the lifecycle summary or the
+# full debate. Royal assent is recorded for 157 of 568 bills while 392 reached
+# third reading, so a missing stage says nothing about what happened.
+BILL_STATUS_NOTE = ("This is the recorded debate trail only. It makes no claim "
+                    "about the bill's ultimate fate; absence of a later stage "
+                    "is not evidence of anything.")
+
 
 def chamber_name(house: str | None) -> str:
     text = (house or "").lower()
@@ -200,11 +207,9 @@ def format_bill(stats: dict, bill: dict) -> str:
     scope = (f"recorded lifecycle, {bill.get('contributions', 0)} contributions "
              f"across {human_date(bill.get('first_seen'))} – "
              f"{human_date(bill.get('last_seen'))}")
-    note = ("This is the recorded debate trail only. It makes no claim about "
-            "the bill's ultimate fate; absence of a later stage is not "
-            "evidence of anything.",)
     head = envelope(stats, f"bill: {title}", scope,
-                    source_url=f"{SITE}/bills/{bill.get('slug', '')}", notes=note)
+                    source_url=f"{SITE}/bills/{bill.get('slug', '')}",
+                    notes=(BILL_STATUS_NOTE,))
     lines = ["", "## Passage stages recorded"]
     for s in bill.get("stages", []):
         lines.append(f"- {s['stage']}: {s.get('label', '')} — "

@@ -138,8 +138,11 @@ class TestCopyControls:
         bills = fetch_bills(pg_conn)
         if not bills:
             pytest.skip("No bills")
+        # Renamed from "Copy this bill" when the second control landed
+        # (hansard-ioc): two buttons both reading "copy" gave the reader no way
+        # to tell the lifecycle summary from the whole debate.
         text = client.get(f"/bills/{bills[0]['slug']}").text
-        assert "Copy this bill" in text
+        assert "Copy summary" in text
 
 
 class TestHomepageAffordances:

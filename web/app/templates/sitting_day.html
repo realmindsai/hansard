@@ -22,7 +22,9 @@
   </p>
 
   <div style="display:flex;justify-content:flex-end;padding-bottom:8px">
-    {% with url = "/sittings/" ~ date_iso ~ "?format=md", label = "Copy this sitting" %}
+    {# full=1, not the bare format=md index: a control promising the sitting must
+       return the speeches, not the list of debate headings (hansard-8no). #}
+    {% with url = "/sittings/" ~ date_iso ~ "?format=md&full=1", label = "Copy this sitting" %}
       {% include "partials/copy_button.html" %}
     {% endwith %}
   </div>

@@ -12,14 +12,37 @@ router = APIRouter()
 MD_MEDIA_TYPE = "text/markdown; charset=utf-8"
 
 
-def _fetch_year_counts() -> list[dict]:
-    """Returns list of {"yr": int, "n": int} ordered by year asc."""
+def _fetch_year_counts(query: str = "") -> list[dict]:
+    """Speeches per year — for `query` when given, else the whole corpus.
+
+    hansard-4ra. This chart sits in the results sidebar directly under Filters,
+    where every reasonable reader takes it as the shape of THEIR results. It was
+    a bare `GROUP BY year FROM speeches` with no predicate, so it was identical
+    for every search, and it silently implied a distribution it did not have.
+
+    Counts keyword matches only, never semantic ones. Semantic similarity has no
+    match cutoff, so "how many speeches match" is not a question it can answer —
+    counting it would fabricate a number. Same rule the MCP aggregate tool
+    follows.
+    """
+    if not query.strip():
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT EXTRACT(year FROM date::date)::int AS yr, COUNT(*) AS n
+                    FROM speeches GROUP BY yr ORDER BY yr
+                """)
+                return [{"yr": row[0], "n": row[1]} for row in cur.fetchall()]
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT EXTRACT(year FROM date::date)::int AS yr, COUNT(*) AS n
-                FROM speeches GROUP BY yr ORDER BY yr
-            """)
+                SELECT EXTRACT(year FROM s.date::date)::int AS yr,
+                       COUNT(DISTINCT s.id) AS n
+                FROM speeches s
+                JOIN chunks c ON c.speech_id = s.id
+                WHERE c.tsv @@ websearch_to_tsquery('english', %s)
+                GROUP BY yr ORDER BY yr
+            """, [query])
             return [{"yr": row[0], "n": row[1]} for row in cur.fetchall()]
 
 
@@ -71,10 +94,11 @@ def search_page(
             stats, q, mode, results, scope, notes=notes, full=bool(full))
         return PlainTextResponse(md, media_type=MD_MEDIA_TYPE)
 
-    year_counts = _fetch_year_counts()
+    year_counts = _fetch_year_counts(q)
     return templates.TemplateResponse(
         request, "search.html",
-        context={"results": [], "query": "", "year_counts": year_counts,
+        context={"results": [], "query": q, "mode": mode,
+                 "year_counts": year_counts, "chart_query": q.strip(),
                  "active_nav": "search", "compact_header": True}
     )
 
@@ -99,8 +123,12 @@ def do_search(
             mode=mode,
             limit=20,
         )
+    # The chart is swapped out-of-band alongside the results (hansard-4ra).
+    # Without this it would keep showing the previous query's distribution while
+    # new results sat next to it — a quieter version of the bug being fixed.
     return templates.TemplateResponse(
         request, "partials/search_results.html",
         context={"results": results, "query": q, "mode": mode,
+                 "year_counts": _fetch_year_counts(q), "chart_query": q.strip(),
                  "active_nav": "search", "compact_header": True}
     )

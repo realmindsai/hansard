@@ -194,12 +194,18 @@ def bills_index(request: Request, q: str = "", year: int | None = None,
 
 
 @app.get("/bills/{slug}", response_class=HTMLResponse)
-def bill_detail(request: Request, slug: str, format: str = ""):
-    """One bill: its recorded stages and the members who spoke."""
+def bill_detail(request: Request, slug: str, format: str = "", full: int = 0,
+                chamber: str = "", member: str = ""):
+    """One bill: its recorded stages and the members who spoke.
+
+    `chamber` and `member` narrow the page (hansard-aaq, hansard-ypk). Both are
+    answered here rather than by sending the reader to another page, so the
+    scope stays visible and the URL stays shareable.
+    """
     from fastapi import HTTPException
     from web.app.templates_config import templates
     from web.app.db import get_conn
-    from web.app.bills import fetch_bill
+    from web.app.bills import fetch_bill, filter_bill_by_house, filter_bill_by_speaker
 
     with get_conn() as conn:
         bill = fetch_bill(conn, slug)
@@ -209,14 +215,52 @@ def bill_detail(request: Request, slug: str, format: str = ""):
         from fastapi.responses import PlainTextResponse
         from web.app import aiformat
         from web.app.corpus import corpus_stats
+        from web.app.queries import fetch_bill_speeches
         stats = corpus_stats()
+        # full=1 backs "Copy all debate for this bill" (hansard-ioc). Following
+        # a bill across every sitting day it took is the reason this page
+        # exists, so the copy control has to be able to hand that whole thing
+        # over — no truncation, per hansard-7pk; copy.js confirms above 1MB.
+        if full:
+            with get_conn() as conn:
+                rows = fetch_bill_speeches(conn, bill["formal_title"],
+                                           speaker_key=member or None)
+            # The scope has to travel with the block: an AI handed one member's
+            # contributions must not read them as the whole bill's debate.
+            who = f", {member}" if member else ""
+            if format == "json":
+                return JSONResponse(aiformat.json_payload(
+                    stats, f"bill: {bill['formal_title']}{who}", rows))
+            return PlainTextResponse(
+                aiformat.format_speeches(
+                    stats, f"bill: {bill['formal_title']}{who}",
+                    f"{len(rows)} contributions, full text"
+                    + (f", {member} only" if member else ""),
+                    rows, full=True,
+                    source_url=f"{aiformat.SITE}/bills/{slug}",
+                    notes=(aiformat.BILL_STATUS_NOTE,)),
+                media_type="text/markdown; charset=utf-8")
         if format == "json":
             return JSONResponse(aiformat.json_payload(
                 stats, f"bill: {bill['formal_title']}", [bill]))
         return PlainTextResponse(aiformat.format_bill(stats, bill),
                                  media_type="text/markdown; charset=utf-8")
+
+    view = filter_bill_by_house(bill, chamber or None)
+    view = filter_bill_by_speaker(view, member or None)
+    member_speeches = []
+    if member:
+        from web.app.queries import fetch_bill_speeches
+        with get_conn() as conn:
+            member_speeches = fetch_bill_speeches(
+                conn, bill["formal_title"], speaker_key=member)
     return templates.TemplateResponse(request, "bill.html", context={
-        "bill": bill, "active_nav": "bills", "compact_header": True,
+        "bill": view,
+        "unfiltered": bill,
+        "chamber": chamber,
+        "member": member,
+        "member_speeches": member_speeches,
+        "active_nav": "bills", "compact_header": True,
     })
 
 @app.get("/sittings", response_class=HTMLResponse)
@@ -281,7 +325,8 @@ def speech_detail(speech_id: int, format: str = "md"):
 
 
 @app.get("/sittings/{sitting_date}", response_class=HTMLResponse)
-def sitting_day(request: Request, sitting_date: str, format: str = ""):
+def sitting_day(request: Request, sitting_date: str, format: str = "",
+                full: int = 0):
     """One sitting day's business, busiest debate first."""
     import datetime as _dt
     from fastapi import HTTPException
@@ -304,7 +349,25 @@ def sitting_day(request: Request, sitting_date: str, format: str = ""):
         from fastapi.responses import PlainTextResponse
         from web.app import aiformat
         from web.app.corpus import corpus_stats
+        from web.app.queries import fetch_sitting_speeches
         stats = corpus_stats()
+        # full=1 is what the "Copy this sitting" control asks for: the day's
+        # speeches, not its table of contents (hansard-8no). The index variant
+        # stays the default — it is genuinely useful for orientation, and it
+        # says plainly that it carries no speech text.
+        if full:
+            with get_conn() as conn:
+                rows = fetch_sitting_speeches(conn, sitting_date)
+            if format == "json":
+                return JSONResponse(aiformat.json_payload(
+                    stats, f"sitting day: {sitting_date}", rows))
+            return PlainTextResponse(
+                aiformat.format_speeches(
+                    stats, f"sitting day: {human_date(sitting_date)}",
+                    f"{len(rows)} contributions, full text",
+                    rows, full=True,
+                    source_url=f"{aiformat.SITE}/sittings/{sitting_date}"),
+                media_type="text/markdown; charset=utf-8")
         if format == "json":
             return JSONResponse(aiformat.json_payload(
                 stats, f"sitting day: {sitting_date}", debates))

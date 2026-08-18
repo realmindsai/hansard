@@ -1,0 +1,61 @@
+{#
+  Speeches per year (hansard-4ra).
+
+  Previously an unlabelled sparkline of whole-corpus totals, sitting in the
+  results sidebar under "Filters". It never varied with the query, so it read as
+  "your results by year" while showing something else entirely. The reported
+  symptom was "what do the different colours mean?" — there was only ever one
+  colour, and the reader was finding meaning in variation that carried none.
+
+  Now: it answers the query when there is one, says so either way, and labels
+  its axis so the bars can be read rather than guessed at.
+
+  Rendered into the sidebar on page load and swapped out-of-band by the htmx
+  search POST, so it can never fall out of step with the results beside it.
+#}
+<div id="year-chart" hx-swap-oob="true">
+  {% if year_counts %}
+  {% set max_n = year_counts | map(attribute='n') | max %}
+  {% set bar_w = 8 %}
+  {% set gap = 3 %}
+  {% set svg_w = year_counts | length * (bar_w + gap) %}
+  <div class="vh-eyebrow" style="margin-bottom:2px">
+    {% if chart_query %}Matches by year{% else %}Corpus by year{% endif %}
+  </div>
+  <p class="vh-meta" style="margin:0 0 8px;font-size:11px">
+    {% if chart_query %}
+      Speeches containing “{{ chart_query }}”. Counted on exact words only —
+      meaning-based matches have no cutoff, so there is no honest number to show.
+    {% else %}
+      Every speech in the corpus. Search to see matches by year.
+    {% endif %}
+  </p>
+  <svg width="100%" height="72" viewBox="0 0 {{ svg_w }} 72"
+       preserveAspectRatio="none" style="display:block"
+       role="img"
+       aria-label="{% for item in year_counts %}{{ item.yr }}: {{ item.n }} speeches. {% endfor %}">
+    {% for item in year_counts %}
+    {% set x = loop.index0 * (bar_w + gap) %}
+    {% set bar_h = (item.n / max_n * 52) | round(0, 'ceil') | int %}
+    <rect x="{{ x }}" y="{{ 52 - bar_h }}" width="{{ bar_w }}" height="{{ bar_h }}"
+          fill="var(--vh-council)" opacity="0.75">
+      <title>{{ item.yr }}: {{ "{:,}".format(item.n) }} speeches</title>
+    </rect>
+    {# Label alternate years: every year overlaps at this width. #}
+    {% if loop.index0 % 2 == 0 or loop.last %}
+    <text x="{{ x + bar_w / 2 }}" y="66" text-anchor="middle"
+          font-size="9" fill="var(--vh-mute)"
+          font-family="var(--vh-mono)">{{ item.yr | string | replace('20', '') }}</text>
+    {% endif %}
+    {% endfor %}
+  </svg>
+  <div class="vh-meta" style="margin-top:2px;font-size:11px">
+    peak {{ "{:,}".format(max_n) }} in {{ (year_counts | sort(attribute='n') | last).yr }}
+  </div>
+  {% elif chart_query %}
+  <div class="vh-eyebrow" style="margin-bottom:4px">Matches by year</div>
+  <p class="vh-meta" style="margin:0;font-size:11px">
+    No exact-word matches for “{{ chart_query }}” in any year.
+  </p>
+  {% endif %}
+</div>

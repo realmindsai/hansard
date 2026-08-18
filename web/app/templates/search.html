@@ -3,6 +3,10 @@
 {% block content %}
 <div class="vh-container" style="padding-top:24px">
 
+  {% if not query %}
+  {% with here = "search" %}{% include "partials/search_ask_switch.html" %}{% endwith %}
+  {% endif %}
+
   <form id="search-form"
         hx-post="/search"
         hx-target="#search-results"
@@ -18,11 +22,43 @@
              hx-post="/search" hx-trigger="input changed delay:400ms"
              hx-target="#search-results"
              hx-include="closest form">
-      <div style="display:flex;gap:4px;padding:3px;background:var(--vh-stone);border-radius:3px;font-family:var(--vh-sans);font-size:11px;font-weight:600">
-        <button type="submit" name="mode" value="semantic" style="padding:5px 10px;background:var(--vh-ink);color:var(--vh-page);border:0;border-radius:2px;cursor:pointer">Semantic</button>
-        <button type="submit" name="mode" value="exact" style="padding:5px 10px;background:transparent;color:var(--vh-ink-2);border:0;cursor:pointer">Exact</button>
-      </div>
+      {#
+        One control with a selected state, not two competing buttons
+        (hansard-b3c). The old pair styled "Semantic" as a primary action and
+        "Exact" as a secondary one, which reads as an action plus an
+        afterthought rather than as a choice between two modes — so nothing on
+        the page said which was in force.
+
+        Named for what they do, matching the wording used on the home page,
+        because "semantic" describes our retrieval rather than the reader's
+        question. The mode= parameter is unchanged, so existing URLs still work.
+      #}
+      <fieldset class="vh-mode" aria-label="How to match your words">
+        {% for value, label, hint in [
+             ("semantic", "By meaning", "Finds speeches about your idea even when they use different words"),
+             ("exact", "Exact words", "Only speeches containing the words you typed")] %}
+        <label class="vh-mode__opt {% if mode == value %}vh-mode__opt--on{% endif %}"
+               title="{{ hint }}">
+          <input type="radio" name="mode" value="{{ value }}"
+                 {% if mode == value %}checked{% endif %}
+                 hx-post="/search" hx-target="#search-results"
+                 hx-include="closest form">
+          <span>{{ label }}</span>
+        </label>
+        {% endfor %}
+      </fieldset>
     </div>
+
+    {# Said once, next to the control, rather than as a tooltip on each half. #}
+    <p class="vh-mode__note">
+      {% if mode == "exact" %}
+        Matching your words exactly. A speech about housing stress will not
+        appear for <i>rental affordability</i>.
+      {% else %}
+        Matching by meaning, so <i>rental affordability</i> also finds a speech
+        about <i>housing stress</i> that never used your words.
+      {% endif %}
+    </p>
 
     <div class="vh-search-layout">
 
@@ -80,25 +116,7 @@
           <p class="vh-meta" style="margin:0 0 6px"><strong>Era</strong> — Premier in office at time of speech.</p>
           <p class="vh-meta" style="margin:0"><strong>Party</strong> — Speaker's party affiliation.</p>
         </div>
-        {% if year_counts %}
-        <div>
-          <div class="vh-eyebrow" style="margin-bottom:8px">Corpus by year</div>
-          {% set max_n = year_counts | map(attribute='n') | max %}
-          {% set svg_w = year_counts | length * 9 %}
-          <svg width="220" height="56" viewBox="0 0 {{ svg_w }} 56" preserveAspectRatio="none" style="display:block">
-            {% for item in year_counts %}
-            {% set x = loop.index0 * 9 %}
-            {% set bar_h = (item.n / max_n * 48) | int %}
-            {% set y = 48 - bar_h %}
-            <rect x="{{ x }}" y="{{ y }}" width="8" height="{{ bar_h }}"
-                  fill="var(--vh-council)" opacity="0.6"/>
-            {% endfor %}
-          </svg>
-          <div class="vh-meta" style="margin-top:4px">
-            {{ year_counts[0].yr }}–{{ year_counts[-1].yr }}
-          </div>
-        </div>
-        {% endif %}
+        {% include "partials/year_chart.html" %}
       </aside>
 
     </div>

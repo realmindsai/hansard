@@ -18,10 +18,31 @@
       Last recorded stage: {{ bill.last_stage or 'none recorded' }}
       {% if bill.last_stage_date %}· {{ bill.last_stage_date | human_date }}{% endif %}
     </span>
-    {% for h in bill.houses %}
-    <span class="vh-chip {% if 'Council' in h %}vh-chip--council{% else %}vh-chip--assembly{% endif %}">{{ h }}</span>
+    {#
+      Chamber chips are filters, not decoration (hansard-aaq). They previously
+      looked interactive and did nothing, so a reader could only ask what they
+      meant. As links they say what they are by behaving: click one and the
+      stage list narrows to the days that chamber sat.
+    #}
+    {% for h in unfiltered.houses %}
+    <a href="?{% if chamber == h %}{% else %}chamber={{ h | urlencode }}{% endif %}{% if member %}&member={{ member | urlencode }}{% endif %}"
+       class="vh-chip vh-chip--filter {% if 'Council' in h %}vh-chip--council{% else %}vh-chip--assembly{% endif %} {% if chamber == h %}vh-chip--on{% endif %}"
+       aria-pressed="{{ 'true' if chamber == h else 'false' }}"
+       title="{% if chamber == h %}Show both chambers{% else %}Show only what happened in the {{ h }}{% endif %}">{{ h }}</a>
     {% endfor %}
   </div>
+
+  {% if chamber or member %}
+  {# State the scope. A narrowed page that looks like the whole record is the
+     same class of bug as a copy button that returns an index. #}
+  <p class="vh-scope-note">
+    Showing
+    {% if member %}<b>{{ bill.active_speaker.name if bill.active_speaker else member }}</b>&#8217;s contributions{% else %}all contributions{% endif %}
+    {% if chamber %}in the <b>{{ chamber }}</b>{% endif %}
+    — {{ bill.contributions }} of {{ unfiltered.contributions }} on this bill.
+    <a class="vh-link" href="?">Show everything</a>
+  </p>
+  {% endif %}
 
   {#
     The caveat sits directly under the stage line, because that line is where a
@@ -34,8 +55,17 @@
     official record.
   </p>
 
-  <div style="display:flex;justify-content:flex-end;padding-bottom:8px">
-    {% with url = "/bills/" ~ bill.slug ~ "?format=md", label = "Copy this bill" %}
+  {# Two copy targets, deliberately named for what they return rather than for
+     their size. "Summary" is the lifecycle trail; "all debate" is every word
+     spoken on the bill (hansard-ioc). Labelling them both "copy" with no
+     distinction is how the sitting-day control misled people. #}
+  <div style="display:flex;justify-content:flex-end;gap:8px;padding-bottom:8px">
+    {% with url = "/bills/" ~ bill.slug ~ "?format=md", label = "Copy summary",
+            title = "The bill's recorded stages and who spoke — not the speeches themselves" %}
+      {% include "partials/copy_button.html" %}
+    {% endwith %}
+    {% with url = "/bills/" ~ bill.slug ~ "?format=md&full=1", label = "Copy all debate",
+            title = "Every contribution to this bill, in full, across every sitting day it took" %}
       {% include "partials/copy_button.html" %}
     {% endwith %}
   </div>
@@ -87,6 +117,39 @@
   </ol>
   {% endif %}
 
+  {% if member_speeches %}
+  {#
+    The answer to "what did this member say about this bill" — verbatim, in
+    stage order, on the page the question was asked from (hansard-ypk).
+  #}
+  <h2 class="vh-h2" style="margin:28px 0 6px">
+    What {{ bill.active_speaker.name if bill.active_speaker else member }} said on this bill
+  </h2>
+  <p class="vh-meta" style="margin-top:0">
+    {{ member_speeches | length }} contribution{{ '' if member_speeches | length == 1 else 's' }}, in the order the record has them.
+  </p>
+  <div style="display:flex;justify-content:flex-end;padding-bottom:8px">
+    {% with url = "/bills/" ~ bill.slug ~ "?format=md&full=1&member=" ~ (member | urlencode),
+            label = "Copy these contributions" %}
+      {% include "partials/copy_button.html" %}
+    {% endwith %}
+  </div>
+  {% for sp in member_speeches %}
+  <article class="vh-speaker-turn">
+    <div class="vh-meta" style="margin-bottom:4px">
+      {{ sp.date | human_date }}{% if sp.activity_type %} · {{ sp.activity_type }}{% endif %}
+      {% if sp.pdf_url %}
+      · <a class="vh-link" href="{{ sp.pdf_url }}" target="_blank" rel="noopener">official PDF &#8599;</a>
+      {% endif %}
+    </div>
+    {% for para in sp.text | paragraphs %}
+    <p class="vh-speaker-turn__text">{{ para }}</p>
+    {% endfor %}
+  </article>
+  {% endfor %}
+  <hr class="vh-rule--double" style="margin:22px 0">
+  {% endif %}
+
   <h2 class="vh-h2" style="margin:28px 0 10px">Members who spoke</h2>
   {#
     Participation only. The page does not characterise anyone as for or against —
@@ -101,9 +164,18 @@
     <tbody>
       {% for sp in bill.speakers %}
       <tr>
+        {#
+          Links to this member's contributions to THIS bill (hansard-ypk). The
+          old link went to their whole profile — thousands of unrelated speeches
+          — in answer to a question asked from a bill page. Their full record is
+          still one click further on, clearly labelled as a different thing.
+        #}
         <td>
           {% if sp.speaker_key %}
-          <a class="vh-link" href="/speaker/{{ sp.speaker_key | urlencode }}">{{ sp.name }}</a>
+          <a class="vh-link" href="?member={{ sp.speaker_key | urlencode }}{% if chamber %}&chamber={{ chamber | urlencode }}{% endif %}">{{ sp.name }}</a>
+          <a class="vh-meta" style="font-size:11px;margin-left:6px"
+             href="/speaker/{{ sp.speaker_key | urlencode }}"
+             title="Everything {{ sp.name }} has said, across the whole corpus">whole record →</a>
           {% else %}{{ sp.name }}{% endif %}
         </td>
         <td>{% if sp.party %}<span class="vh-party vh-party--{{ sp.party }}">{{ sp.party }}</span>{% endif %}</td>
@@ -113,13 +185,31 @@
     </tbody>
   </table>
 
-  {% set official = bill.stages | map(attribute='days') | sum(start=[]) | map(attribute='pdf_url') | select | first %}
-  {% if official %}
-  <p class="vh-meta" style="margin-top:22px">
-    <a href="{{ official }}" class="vh-link" target="_blank" rel="noopener">
-      Verify against the official record &#8599;
-    </a>
-    &nbsp;·&nbsp;<a href="/about-data" class="vh-link">About this data →</a>
+  {#
+    One verify link per sitting day, not one per bill (hansard-bbx). This
+    previously took `| first` across every stage's PDFs, so a bill spanning
+    months offered a single link to whichever day sorted first — verifying the
+    third reading sent you to the first reading's PDF.
+
+    Always pdf_url: external_url is a search-session link and 404s on every row.
+  #}
+  {% set verify_days = (bill.stages + bill.other_business) | map(attribute='days') | sum(start=[]) | selectattr('pdf_url') | list %}
+  {% if verify_days %}
+  <h2 class="vh-h2" style="margin:28px 0 6px">Verify against the official record</h2>
+  <p class="vh-meta" style="margin-top:0;max-width:62ch">
+    Parliament&#8217;s own PDF for each sitting day this bill was before the house.
+    Where this site and the official record differ, the official record is correct.
+  </p>
+  <ul class="vh-verify-list">
+    {% for d in verify_days | sort(attribute='date') %}
+    <li>
+      <a href="{{ d.pdf_url }}" class="vh-link" target="_blank" rel="noopener">{{ d.label }} &#8599;</a>
+      {% if d.house %}<span class="vh-meta"> · {{ d.house }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="vh-meta" style="margin-top:12px">
+    <a href="/about-data" class="vh-link">About this data →</a>
   </p>
   {% endif %}
 

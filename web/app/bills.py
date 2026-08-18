@@ -149,7 +149,12 @@ def build_bill(title: str, rows) -> dict | None:
                 "contributions": r.get("contributions"),
                 "speakers": r.get("speakers"),
                 "filename": r.get("filename"),
+                # Per-day, not per-bill: each sitting day has its own PDF, and
+                # collapsing them to one "verify" link sent readers to the wrong
+                # day's record (hansard-bbx). house is carried for the same
+                # reason — the chamber chips filter on it (hansard-aaq).
                 "pdf_url": r.get("pdf_url"),
+                "house": house or None,
             })
 
     # Partition: only recognised stages are "passage through the Parliament".
@@ -185,6 +190,69 @@ def build_bill(title: str, rows) -> dict | None:
         "last_seen": last_seen,
         "houses": houses,
     }
+
+
+def _restage(bill: dict, keep) -> dict:
+    """Copy `bill` keeping only the days `keep` accepts, with counts recomputed.
+
+    Returns a copy: the bill dict comes out of a 300s cache shared by every
+    request, so filtering in place would leak one reader's filter to everyone.
+    """
+    filtered = dict(bill)
+    total = 0
+    for key in ("stages", "other_business"):
+        rebuilt = []
+        for stage in bill.get(key) or []:
+            days = [d for d in stage["days"] if keep(d)]
+            if not days:
+                continue
+            copy = dict(stage)
+            copy["days"] = days
+            copy["contributions"] = sum(int(d.get("contributions") or 0)
+                                        for d in days)
+            total += copy["contributions"]
+            rebuilt.append(copy)
+        filtered[key] = rebuilt
+    # A filtered page that still reported the whole bill's total would repeat
+    # the mistake that made every member profile claim 5689 debates.
+    filtered["contributions"] = total
+    return filtered
+
+
+def filter_bill_by_house(bill: dict, house: str | None) -> dict:
+    """Narrow a bill to the sitting days that happened in one chamber.
+
+    Backs the chamber chips (hansard-aaq). They previously looked interactive
+    and did nothing; a reader asking "what do these mean?" was reading a control
+    that had no behaviour to infer.
+
+    An unrecognised chamber yields no stages rather than the unfiltered bill:
+    silently ignoring a filter would show the whole record under a heading
+    claiming it was narrowed.
+    """
+    if not house:
+        return bill
+    filtered = _restage(bill, lambda d: d.get("house") == house)
+    filtered["active_house"] = house
+    return filtered
+
+
+def filter_bill_by_speaker(bill: dict, speaker_key: str | None) -> dict:
+    """Narrow a bill's member list to one member (hansard-ypk).
+
+    Clicking a member under "Members who spoke" used to open their entire
+    profile — several thousand unrelated speeches — when the question the reader
+    asked was "what did they say about THIS bill". Their contributions are
+    fetched separately by the route; this marks who the page is scoped to.
+    """
+    if not speaker_key:
+        return bill
+    filtered = dict(bill)
+    speakers = [s for s in (bill.get("speakers") or [])
+                if s.get("speaker_key") == speaker_key]
+    filtered["speakers"] = speakers
+    filtered["active_speaker"] = speakers[0] if speakers else None
+    return filtered
 
 
 # --- data access ---------------------------------------------------------
