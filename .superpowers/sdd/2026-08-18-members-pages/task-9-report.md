@@ -156,7 +156,7 @@ Deferred minors (ledgered, not fixed): local `import canonical_key` inside
 ternary duplicated across `routers/search.py`'s two call sites and
 `mcp_server.py`.
 
-**Commit:** a3... (see `git log` — fix-round-1 commit on top of e46c66a).
+**Commit:** f156d01 (fix-round-1, on top of e46c66a).
 
 **Re-verified:**
 - `uv run pytest tests/unit -q` → 233 passed.
