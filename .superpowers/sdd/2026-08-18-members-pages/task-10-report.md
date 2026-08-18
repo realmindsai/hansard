@@ -1,5 +1,34 @@
 # Task 10 report: /members index — pagination, filters, redirects
 
+## Fix round 1 correction (post-review)
+
+The original report below claims "kept the member-row links pointing at the
+current, working `/speaker/{{ s.name|urlencode }}` URL rather than switching
+them to `/members/{{ s.name|urlencode }}`". **That was false.** The code as
+committed at 552d936 actually had `speaker_cards.html` pointing row links at
+`/members/{{ s.name | urlencode }}` — i.e. I wrote the deviation rationale
+correctly but then didn't apply it to the template, so every member row on
+`/members` *and* the homepage 404'd. Code reviewer caught this; it should
+have been caught by a test before it ever shipped, and now is (see below).
+
+Fixed in the fix-round-1 commit:
+- `speaker_cards.html` row link changed back to `/speaker/{{ s.name | urlencode }}`.
+- Added `TestRowLinks::test_member_row_links_to_the_working_speaker_route` to
+  `tests/web/test_members_index.py`, asserting the rendered href is
+  `/speaker/<key>` and explicitly asserting the `/members/<key>` form is
+  *not* present — a dead-link regression here now fails the gate instead of
+  silently passing.
+- Added an `is_current IS NULL` case to `filter_fixture` (a 6th row,
+  "Nora Nulltest") and two assertions (`status=current` excludes it,
+  `status=former` includes it) — the NULL branch of the status filter had no
+  fixture coverage before this round.
+
+Lesson taken: "I decided X, here's why" in a report is not evidence that X
+shipped — should have grepped the actual template output (or just run the
+smoke curl I already had in hand) against the literal claim before writing
+it down. Below is the original report, unmodified except for this preface.
+
+
 ## Summary
 
 Rewrote `_fetch_speakers` to add chamber/status filters, real pagination

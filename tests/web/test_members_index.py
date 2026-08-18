@@ -86,7 +86,12 @@ def pagination_fixture(pg_conn):
 
 @pytest.fixture
 def filter_fixture(pg_conn):
-    """5 fixture speakers spanning party/chamber/status combinations."""
+    """6 fixture speakers spanning party/chamber/status combinations,
+    including one with is_current NULL — pipeline-unbackfilled members
+    (speakers.is_current is "owned by a later pipeline stage" per
+    store.rebuild_speakers's docstring, so NULL is a real, common state, not
+    an edge case) must fall under "former", not be silently excluded from
+    both branches."""
     conn = pg_conn
     rows = [
         ("alp-cur-assembly", "Aria Alptest", "ALP", ["Legislative Assembly"], True),
@@ -94,6 +99,7 @@ def filter_fixture(pg_conn):
         ("grn-cur-assembly", "Carla Grntest", "GRN", ["Legislative Assembly"], True),
         ("alp-cur-council", "Council Onealp", "ALP", ["Legislative Council"], True),
         ("lib-form-council", "Council Twolib", "LIB", ["Legislative Council"], False),
+        ("ind-null-assembly", "Nora Nulltest", "IND", ["Legislative Assembly"], None),
     ]
     names = [f"{_FILT_PREFIX}-{suffix}" for suffix, *_ in rows]
     try:
@@ -167,6 +173,7 @@ class TestStatusFilter:
         assert "Council Onealp" in r.text
         assert "Bella Libtest" not in r.text
         assert "Council Twolib" not in r.text
+        assert "Nora Nulltest" not in r.text
 
     def test_status_former_filters_on_is_current_false(self, client, filter_fixture):
         r = client.get("/members?status=former")
@@ -176,3 +183,21 @@ class TestStatusFilter:
         assert "Aria Alptest" not in r.text
         assert "Carla Grntest" not in r.text
         assert "Council Onealp" not in r.text
+
+    def test_status_former_includes_is_current_null(self, client, filter_fixture):
+        """A member whose is_current has never been backfilled (NULL) must
+        show up under "former", not vanish from both branches."""
+        r = client.get("/members?status=former")
+        assert r.status_code == 200
+        assert "Nora Nulltest" in r.text
+
+
+class TestRowLinks:
+    def test_member_row_links_to_the_working_speaker_route(self, client, filter_fixture):
+        """/members/<key> has no route yet (Task 11's job) — row links must
+        keep pointing at the working /speaker/<key> profile route or every
+        member link on this page (and the homepage) 404s."""
+        r = client.get("/members?party=ALP")
+        assert r.status_code == 200
+        assert 'href="/speaker/zzfixfilt-alp-cur-assembly"' in r.text
+        assert 'href="/members/zzfixfilt-alp-cur-assembly"' not in r.text
