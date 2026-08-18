@@ -11,7 +11,7 @@ per the task brief.
 """
 from pathlib import Path
 
-from web.db.fetch_portraits import match_member, portrait_path
+from web.db.fetch_portraits import match_member, portrait_path, portrait_tmp_path
 
 
 class TestMatchMember:
@@ -56,3 +56,24 @@ class TestPortraitPath:
         # callers URL-encode them from templates rather than us slugifying.
         dest = Path("/var/www/portraits")
         assert portrait_path(dest, "gabrielle de vietri") == dest / "gabrielle de vietri.jpg"
+
+
+class TestPortraitTmpPath:
+    """A portrait is written to a temp file and renamed into place, so a
+    download killed mid-write (SIGTERM during the nightly refresh, disk full)
+    can never leave a truncated JPEG at the final path — where download_portrait
+    would then skip it forever, since it treats "file exists" as done."""
+
+    def test_tmp_is_a_sibling_of_the_final_path(self):
+        final = Path("/tmp/portraits/anthony carbines.jpg")
+        tmp = portrait_tmp_path(final)
+        # os.replace is only atomic within one filesystem; same directory
+        # guarantees that.
+        assert tmp.parent == final.parent
+        assert tmp != final
+
+    def test_tmp_is_not_itself_a_portrait_path(self):
+        # The final name always ends .jpg; the temp name must not, or a
+        # leftover temp file would be served as somebody's portrait.
+        final = Path("/var/www/portraits/bev mcarthur.jpg")
+        assert not portrait_tmp_path(final).name.endswith(".jpg")

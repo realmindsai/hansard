@@ -55,7 +55,25 @@
       </svg>
       {% endif %}
     </td>
-    <td><a class="vh-link" href="/members/{{ s.name | urlencode }}">{{ s.display_name or s.name }}</a></td>
+    <td>
+      <a class="vh-link" href="/members/{{ s.name | urlencode }}">{{ s.display_name or s.name }}</a>
+      {#
+        Electorate under the name, chamber chip(s) beside it. The chamber comes
+        from speakers.houses — NOT page_header, which is the running head of the
+        printed page and is NULL corpus-wide, the bug that labelled every member
+        (Council ones included) "Assembly". A member who moved between houses
+        carries both values, so this is a loop, not a single chip.
+      #}
+      {% if s.electorate or s.houses %}
+      <div class="vh-meta" style="font-size:11px">
+        {% if s.electorate %}<span>{{ s.electorate }}</span>{% endif %}
+        {% for h in s.houses or [] %}
+        {% if 'Council' in h %}<span class="vh-chip vh-chip--council">Council</span>
+        {% elif 'Assembly' in h %}<span class="vh-chip vh-chip--assembly">Assembly</span>{% endif %}
+        {% endfor %}
+      </div>
+      {% endif %}
+    </td>
     <td>
       {% for p in s.parties %}<span class="vh-party vh-party--{{ p }}">{{ p }}</span>{% if not loop.last %} → {% endif %}{% endfor %}
     </td>

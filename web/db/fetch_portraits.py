@@ -22,6 +22,7 @@ guesses match.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import httpx
@@ -70,6 +71,16 @@ def portrait_path(dest: Path, key: str) -> Path:
     return dest / f"{key}.jpg"
 
 
+def portrait_tmp_path(dest_path: Path) -> Path:
+    """The scratch path a portrait is downloaded to before being renamed.
+
+    Same directory as the final file, because os.replace is only atomic within
+    one filesystem, and deliberately NOT ending in .jpg so a leftover scratch
+    file from a killed run is never served as somebody's portrait.
+    """
+    return dest_path.with_name(dest_path.name + ".part")
+
+
 def _extract_first_present(row: dict, candidates: tuple[str, ...]) -> str | None:
     for field in candidates:
         value = row.get(field)
@@ -104,10 +115,19 @@ def download_portrait(url: str, dest_path: Path, *, timeout: float = 30.0) -> bo
         resp = httpx.get(url, timeout=timeout, follow_redirects=True)
         resp.raise_for_status()
         dest_path.parent.mkdir(parents=True, exist_ok=True)
-        dest_path.write_bytes(resp.content)
+        # Write-then-rename, never write-in-place: this function treats an
+        # existing file as "already done", so a run killed mid-write would
+        # otherwise leave a truncated JPEG that no later run ever repairs.
+        tmp_path = portrait_tmp_path(dest_path)
+        tmp_path.write_bytes(resp.content)
+        os.replace(tmp_path, dest_path)
         return True
     except Exception as e:  # noqa: BLE001 - deliberately broad, see docstring
         logger.warning("portrait download failed for %s: %s", url, e)
+        try:
+            portrait_tmp_path(dest_path).unlink(missing_ok=True)
+        except OSError:
+            pass
         return False
 
 
@@ -115,6 +135,27 @@ def fetch_known_keys(conn) -> set[str]:
     with conn.cursor() as cur:
         cur.execute("SELECT name FROM speakers")
         return {row[0] for row in cur.fetchall()}
+
+
+def reset_is_current(conn) -> int:
+    """Clear every speakers.is_current before the pass re-derives it.
+
+    Without this the flag only ever ratchets to TRUE: a member who retires is
+    no longer returned by the members API (member-status=current) and stops
+    speaking, so nothing in the pass would ever touch their row again and they
+    would show as "current" forever. Resetting first makes the whole column a
+    pure function of THIS run — TRUE from an API match (apply_member) or the
+    recency fallback (set_is_current_fallback), FALSE otherwise — so a retired
+    member decays to former on the next run.
+
+    Runs after the members-API fetch has already succeeded (run() raises before
+    reaching here if it didn't), so a dead API can't blank the column.
+
+    Returns the number of rows reset.
+    """
+    with conn.cursor() as cur:
+        cur.execute("UPDATE speakers SET is_current = NULL")
+        return cur.rowcount
 
 
 def apply_member(conn, key: str, *, portrait: bool, pov_url: str | None) -> None:
@@ -190,6 +231,10 @@ def run(dest: Path | None = None, *, url: str = VIC_MEMBERS_API) -> None:
         raise
 
     with get_conn() as conn:
+        # Every run re-derives is_current from scratch — see reset_is_current.
+        n_reset = reset_is_current(conn)
+        conn.commit()
+
         known_keys = fetch_known_keys(conn)
 
         matched = 0
@@ -219,4 +264,5 @@ def run(dest: Path | None = None, *, url: str = VIC_MEMBERS_API) -> None:
         conn.commit()
 
     print(f"Matched {matched}/{len(hits)} API members; downloaded {downloaded} portraits")
+    print(f"is_current reset: {n_reset} rows cleared before re-deriving")
     print(f"is_current fallback: {n_true} recent-sitting TRUE, {n_false} FALSE")

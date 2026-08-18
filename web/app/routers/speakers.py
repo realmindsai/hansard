@@ -37,7 +37,24 @@ _CHAMBER_HOUSES = {
 # web/app/bills.py's fetch_bills() cache, generalised to a dict because this
 # fetch is parameterised (bills.py's isn't).
 _MEMBERS_CACHE_TTL = 300
+# Hard ceiling on entries. The key is the full param tuple, so a crawler
+# walking ?q=/?page= combinations mints a fresh entry per request and the TTL
+# alone never reclaims them — an expired entry is only noticed if something
+# asks for that exact key again, which for a crawler is never. Sweeping and
+# capping happen on insert, the one moment we are already touching the dict.
+_MEMBERS_CACHE_MAX = 500
 _members_cache: dict[tuple, tuple[float, tuple]] = {}
+
+
+def _cache_put(key: tuple, now: float, result: tuple) -> None:
+    """Store one fetch, dropping anything expired and then anything oldest."""
+    for k, (ts, _) in list(_members_cache.items()):
+        if now - ts >= _MEMBERS_CACHE_TTL:
+            del _members_cache[k]
+    _members_cache[key] = (now, result)
+    while len(_members_cache) > _MEMBERS_CACHE_MAX:
+        oldest = min(_members_cache, key=lambda k: _members_cache[k][0])
+        del _members_cache[oldest]
 
 
 def _clear_members_cache() -> None:
@@ -79,10 +96,13 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
     params: list = []
 
     if q:
-        # Match either the canonical key or the display spelling, so searching
-        # "O’Keeffe" with a curly apostrophe still finds the member.
-        where_parts.append("(name ILIKE %s OR display_name ILIKE %s)")
-        params.extend([f"%{q}%", f"%{q}%"])
+        # Match the canonical key, the display spelling, or the electorate —
+        # the curly-apostrophe spelling of "O’Keeffe" still finds the member,
+        # and so does the district most people actually know them by. Same
+        # three columns queries.resolve_speaker searches for MCP.
+        where_parts.append(
+            "(name ILIKE %s OR display_name ILIKE %s OR electorate ILIKE %s)")
+        params.extend([f"%{q}%", f"%{q}%", f"%{q}%"])
 
     # Era filter: speakers whose activity overlaps the era date range
     if era:
@@ -127,6 +147,7 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
 
             cur.execute(f"""
                 SELECT name, display_name, first_seen, last_seen, speech_count, party,
+                       electorate, houses,
                        sitting_days, speeches_per_sitting_day, is_current,
                        house_sitting_days, portrait, pov_url
                 FROM speakers {where}
@@ -171,7 +192,7 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
 
     pages = -(-total_matching // page_size) if total_matching else 1
     result = (speakers, total_matching, sort, page, pages)
-    _members_cache[cache_key] = (now, result)
+    _cache_put(cache_key, now, result)
     return result
 
 
@@ -179,14 +200,22 @@ def _fetch_party_options(limit_chips: int = 8) -> tuple[list[dict], list[dict]]:
     """(top chips, the rest) — parties by member count, most common first.
 
     Independent of any current filter selection: the control bar should always
-    offer every party that appears anywhere in speakers, not just the ones in
+    offer every party that appears anywhere in the record, not just the ones in
     the current result page.
+
+    Sourced from speaker_parties, not speakers.party: the latter is one
+    snapshot per member, so a party somebody has since LEFT survives only in
+    speaker_parties and would otherwise be missing from the filter bar
+    entirely (spec: "chips generated from distinct speaker_parties.party
+    values with counts, not the hardcoded 4"). The count is members-ever-in-
+    that-party — count(DISTINCT name), since speaker_parties is one row per
+    (member, party).
     """
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
-                SELECT party, count(*) AS n FROM speakers
-                WHERE party IS NOT NULL
+                SELECT party, count(DISTINCT name) AS n FROM speaker_parties
+                WHERE party IS NOT NULL AND party <> ''
                 GROUP BY 1 ORDER BY 2 DESC, 1
             """)
             rows = [dict(r) for r in cur.fetchall()]
@@ -292,10 +321,32 @@ def members_index(
     status: str = Query(default=""),
     sort: str = Query(default=DEFAULT_SORT),
     page: int = Query(default=1, ge=1),
+    format: str = Query(default=""),
 ):
     speakers, total_matching, sort, page, pages = _fetch_speakers(
         q, era=era, party=party, chamber=chamber, status=status,
         sort=sort, page=page)
+
+    # Machine-readable representations go through aiformat, exactly like
+    # /members/<key> and /bills — one formatter, so the coverage envelope can
+    # never diverge between the index and the profiles it points at.
+    if format in ("md", "json"):
+        from fastapi.responses import JSONResponse, PlainTextResponse
+        from .. import aiformat
+        from ..corpus import corpus_stats
+        stats = corpus_stats()
+        filters = {"q": q, "era": ",".join(era), "party": ",".join(party),
+                   "chamber": ",".join(chamber), "status": status, "sort": sort}
+        if format == "json":
+            return JSONResponse(
+                aiformat.json_payload(stats, "members index", speakers)
+                | {"total": total_matching, "page": page, "pages": pages,
+                   "page_size": PAGE_SIZE,
+                   "filters": {k: v for k, v in filters.items() if v}})
+        return PlainTextResponse(
+            aiformat.format_members_index(stats, speakers, total_matching,
+                                          page, pages, filters),
+            media_type="text/markdown; charset=utf-8")
 
     # Query string for the current filters MINUS page, so pagination's plain
     # <a href> fallback (no htmx, no hx-include) still carries every filter.

@@ -31,18 +31,20 @@ _FILT_PREFIX = "zzfixfilt"
 def _insert_speaker(conn, *, name, display_name, party=None, houses=None,
                     is_current=None, first_seen="2099-01-01",
                     last_seen="2099-06-01", speech_count=10, sitting_days=5,
-                    house_sitting_days=5, speeches_per_sitting_day=2.0):
+                    house_sitting_days=5, speeches_per_sitting_day=2.0,
+                    electorate=None):
     with conn.cursor() as cur:
         cur.execute("""
             INSERT INTO speakers (name, display_name, party, electorate, houses,
                                   first_seen, last_seen, speech_count, sitting_days,
                                   house_sitting_days, speeches_per_sitting_day,
                                   is_current, portrait, pov_url)
-            VALUES (%(name)s, %(display_name)s, %(party)s, NULL, %(houses)s,
+            VALUES (%(name)s, %(display_name)s, %(party)s, %(electorate)s, %(houses)s,
                     %(first_seen)s, %(last_seen)s, %(speech_count)s, %(sitting_days)s,
                     %(house_sitting_days)s, %(speeches_per_sitting_day)s,
                     %(is_current)s, FALSE, NULL)
-        """, dict(name=name, display_name=display_name, party=party, houses=houses,
+        """, dict(name=name, display_name=display_name, party=party,
+                  electorate=electorate, houses=houses,
                   first_seen=first_seen, last_seen=last_seen,
                   speech_count=speech_count, sitting_days=sitting_days,
                   house_sitting_days=house_sitting_days,
@@ -106,6 +108,17 @@ def filter_fixture(pg_conn):
         for (suffix, display, party, houses, is_current), name in zip(rows, names):
             _insert_speaker(conn, name=name, display_name=display, party=party,
                             houses=houses, is_current=is_current)
+            # rebuild-speakers writes a speaker_parties row per member/party,
+            # and the filter bar's party chips are sourced from that table (a
+            # party a member has LEFT exists nowhere else), so a fixture that
+            # only writes speakers is not a member the chips can see.
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO speaker_parties (name, party, first_seen,
+                                                 last_seen, speech_count)
+                    VALUES (%s, %s, '2099-01-01', '2099-06-01', 10)
+                    ON CONFLICT (name, party) DO NOTHING
+                """, (name, party))
         conn.commit()
     except Exception:
         conn.rollback()
@@ -115,6 +128,7 @@ def filter_fixture(pg_conn):
     finally:
         conn.rollback()
         with conn.cursor() as cur:
+            cur.execute("DELETE FROM speaker_parties WHERE name = ANY(%s)", [names])
             cur.execute("DELETE FROM speakers WHERE name = ANY(%s)", [names])
         conn.commit()
 
@@ -201,3 +215,182 @@ class TestRowLinks:
         assert r.status_code == 200
         assert 'href="/members/zzfixfilt-alp-cur-assembly"' in r.text
         assert 'href="/speaker/zzfixfilt-alp-cur-assembly"' not in r.text
+
+
+# --- Fix wave: index electorate, party-chip source, machine formats, cache ---
+
+_ELECT_PREFIX = "zzfixelect"
+
+
+@pytest.fixture
+def electorate_fixture(pg_conn):
+    """Two members with electorates the index must both search and render.
+
+    The electorate string deliberately shares no substring with either the
+    canonical key or the display name, so a hit can only have come from the
+    electorate column.
+    """
+    conn = pg_conn
+    rows = [
+        (f"{_ELECT_PREFIX}-assembly", "Ella Assemblytest", "ALP",
+         ["Legislative Assembly"], "Wombatville"),
+        (f"{_ELECT_PREFIX}-council", "Cara Counciltest", "GRN",
+         ["Legislative Council"], "Northern Wombat Region"),
+    ]
+    names = [r[0] for r in rows]
+    try:
+        for name, display, party, houses, electorate in rows:
+            _insert_speaker(conn, name=name, display_name=display, party=party,
+                            houses=houses, electorate=electorate,
+                            is_current=True)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    try:
+        yield names
+    finally:
+        conn.rollback()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM speakers WHERE name = ANY(%s)", [names])
+        conn.commit()
+
+
+@pytest.fixture
+def party_history_fixture(pg_conn):
+    """One member who crossed the floor: speakers.party holds only where they
+    ended up, speaker_parties holds every party they ever sat for."""
+    conn = pg_conn
+    name = f"{_ELECT_PREFIX}-crossbench"
+    try:
+        _insert_speaker(conn, name=name, display_name="Fiona Crosstest",
+                        party="ZZCURRENTP", houses=["Legislative Assembly"],
+                        is_current=True)
+        with conn.cursor() as cur:
+            for party, first_seen in (("ZZFORMERP", "2099-01-01"),
+                                      ("ZZCURRENTP", "2099-03-01")):
+                cur.execute("""
+                    INSERT INTO speaker_parties (name, party, first_seen,
+                                                 last_seen, speech_count)
+                    VALUES (%s, %s, %s, '2099-06-01', 5)
+                """, (name, party, first_seen))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    try:
+        yield name
+    finally:
+        conn.rollback()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM speaker_parties WHERE name = %s", (name,))
+            cur.execute("DELETE FROM speakers WHERE name = %s", (name,))
+        conn.commit()
+
+
+class TestElectorateSearch:
+    def test_text_search_matches_electorate(self, client, electorate_fixture):
+        """The spec's text search is "name AND electorate" — matching what
+        queries.resolve_speaker already does for MCP. Searching a district
+        name is how most people know their member."""
+        r = client.get("/members?q=Wombatville")
+        assert r.status_code == 200
+        assert "Ella Assemblytest" in r.text
+
+
+class TestIndexRowRendering:
+    def test_row_shows_electorate_and_chamber_chip(self, client, electorate_fixture):
+        """Chamber comes from speakers.houses, never page_header (NULL
+        corpus-wide — the bug that rendered every member as Assembly)."""
+        r = client.get("/members?q=zzfixelect")
+        assert r.status_code == 200
+        assert "Northern Wombat Region" in r.text
+        assert "vh-chip--council" in r.text
+        assert "vh-chip--assembly" in r.text
+
+
+class TestPartyOptions:
+    def test_options_come_from_speaker_parties_not_speakers_party(
+            self, client, party_history_fixture):
+        """speakers.party is one snapshot per member; a party a member has
+        LEFT survives only in speaker_parties. Sourcing chips from
+        speakers.party silently drops those parties from the filter bar."""
+        from web.app.routers.speakers import _fetch_party_options
+        chips, rest = _fetch_party_options()
+        parties = {row["party"] for row in chips + rest}
+        assert "ZZFORMERP" in parties
+        assert "ZZCURRENTP" in parties
+        counts = {row["party"]: row["n"] for row in chips + rest}
+        assert counts["ZZFORMERP"] == 1
+
+
+class TestMachineFormats:
+    def test_md_has_envelope_and_member_line(self, client, electorate_fixture):
+        r = client.get("/members", params={"q": "zzfixelect", "format": "md"})
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/markdown")
+        assert "Corpus" in r.text
+        assert "This block:" in r.text
+        assert "page 1 of 1" in r.text
+        assert "2 members total" in r.text
+        assert "Ella Assemblytest" in r.text
+        assert "Wombatville" in r.text
+        # the honest metric label, not a bare "per sitting day"
+        assert "per sitting day of their house" in r.text
+        # the key an agent needs to follow up with /members/<key>?format=md
+        assert "zzfixelect-assembly" in r.text
+
+    def test_json_parses_with_total(self, client, electorate_fixture):
+        r = client.get("/members", params={"q": "zzfixelect", "format": "json"})
+        assert r.status_code == 200
+        body = r.json()
+        assert body["total"] == 2
+        assert body["page"] == 1
+        assert "coverage" in body
+        names = {row["name"] for row in body["results"]}
+        assert "zzfixelect-assembly" in names
+
+    def test_html_unaffected_without_format(self, client, electorate_fixture):
+        r = client.get("/members", params={"q": "zzfixelect"})
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/html")
+
+
+class TestMembersCacheBounds:
+    """The whole-fetch cache is keyed on the full param tuple, so a crawler
+    walking ?q= and ?page= combinations mints an unbounded number of entries
+    that a TTL alone never reclaims — nothing re-reads an expired key to
+    evict it."""
+
+    def test_insert_caps_total_entries(self):
+        import time as _time
+        speakers_router._clear_members_cache()
+        now = _time.monotonic()
+        for i in range(speakers_router._MEMBERS_CACHE_MAX + 100):
+            speakers_router._cache_put((f"q{i}",), now, ([], 0, "rate", 1, 1))
+        assert (len(speakers_router._members_cache)
+                <= speakers_router._MEMBERS_CACHE_MAX)
+        speakers_router._clear_members_cache()
+
+    def test_insert_evicts_expired_entries(self):
+        import time as _time
+        speakers_router._clear_members_cache()
+        now = _time.monotonic()
+        stale = now - speakers_router._MEMBERS_CACHE_TTL - 1
+        speakers_router._cache_put(("stale",), stale, ([], 0, "rate", 1, 1))
+        speakers_router._cache_put(("fresh",), now, ([], 0, "rate", 1, 1))
+        assert ("stale",) not in speakers_router._members_cache
+        assert ("fresh",) in speakers_router._members_cache
+        speakers_router._clear_members_cache()
+
+    def test_cap_drops_the_oldest_entry_first(self):
+        import time as _time
+        speakers_router._clear_members_cache()
+        now = _time.monotonic()
+        for i in range(speakers_router._MEMBERS_CACHE_MAX):
+            speakers_router._cache_put((f"q{i}",), now + i, ([], 0, "rate", 1, 1))
+        speakers_router._cache_put(("newest",), now + 10_000,
+                                   ([], 0, "rate", 1, 1))
+        assert ("q0",) not in speakers_router._members_cache
+        assert ("newest",) in speakers_router._members_cache
+        speakers_router._clear_members_cache()

@@ -94,6 +94,9 @@ canonical Parliament of Victoria Hansard search API.
 ## Machine-readable endpoints (append &format=md or &format=json)
 - /search?q=<terms>&mode=semantic|keyword|exact&format=md — ranked excerpts
   with speech ids and citations
+- /members?format=md — the members index: one line per member (party
+  timeline, electorate, chamber, years active, rate) plus the key to follow
+  up with. Filters (q, party, chamber, status, era, sort, page) all apply.
 - /members/<name>?format=md — member identity, party record, roles,
   activity, interactions
 - /debate/<filename>/<section>?format=md&part=N — a whole debate in order

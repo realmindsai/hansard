@@ -63,3 +63,47 @@ class TestClientKey:
 
     def test_falls_back_to_peer(self):
         assert rate_limit.client_key({}, "10.0.0.1") == "10.0.0.1"
+
+
+class TestBucketEviction:
+    """The bucket dict is process-global and keyed on client IP, so without a
+    sweep it grows once per distinct visitor and never shrinks. Eviction is
+    behaviour-preserving: an entry idle long enough to be dropped had refilled
+    to full capacity anyway, so a re-arriving client starts from a full bucket
+    either way."""
+
+    def setup_method(self):
+        rate_limit._buckets.clear()
+
+    def test_idle_entries_are_evicted_on_insert(self):
+        t = 1000.0
+        rate_limit.allow_burst("stale", capacity=10, refill_per_sec=2, now=t)
+        assert "stale" in rate_limit._buckets
+        # capacity/refill = 5s to refill fully; the sweep drops entries idle
+        # more than 10x that.
+        rate_limit.allow_burst("fresh", capacity=10, refill_per_sec=2,
+                               now=t + 51.0)
+        assert "stale" not in rate_limit._buckets
+        assert "fresh" in rate_limit._buckets
+
+    def test_active_entries_survive_the_sweep(self):
+        t = 1000.0
+        rate_limit.allow_burst("busy", capacity=10, refill_per_sec=2, now=t)
+        rate_limit.allow_burst("other", capacity=10, refill_per_sec=2,
+                               now=t + 1.0)
+        assert "busy" in rate_limit._buckets
+
+    def test_eviction_does_not_hand_out_free_tokens(self):
+        """An evicted key must not be a way to reset a still-exhausted bucket."""
+        t = 1000.0
+        for _ in range(10):
+            rate_limit.allow_burst("k", capacity=10, refill_per_sec=2, now=t)
+        assert not rate_limit.allow_burst("k", capacity=10, refill_per_sec=2,
+                                          now=t)
+        # 1 second later the bucket has 2 tokens, not 10, and is not evicted.
+        assert rate_limit.allow_burst("k", capacity=10, refill_per_sec=2,
+                                      now=t + 1.0)
+        assert rate_limit.allow_burst("k", capacity=10, refill_per_sec=2,
+                                      now=t + 1.0)
+        assert not rate_limit.allow_burst("k", capacity=10, refill_per_sec=2,
+                                          now=t + 1.0)

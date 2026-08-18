@@ -20,12 +20,30 @@ def allow(ip: str, interval: float) -> bool:
 
 _buckets: dict[str, tuple[float, float]] = {}  # key -> (tokens, last_ts)
 
+# The bucket dict is keyed on client IP and lives for the process's lifetime,
+# so left alone it grows by one entry per distinct visitor and never shrinks.
+# Sweeping on insert is safe *because* an entry idle for this long has already
+# refilled to full capacity — dropping it and re-creating it at full capacity
+# are the same thing, so eviction can never hand out tokens a client hadn't
+# earned back anyway.
+_BUCKET_IDLE_MULTIPLE = 10.0
+
+
+def _evict_idle(now: float, capacity: float, refill_per_sec: float) -> None:
+    if refill_per_sec <= 0:
+        return
+    idle_max = _BUCKET_IDLE_MULTIPLE * (capacity / refill_per_sec)
+    for k, (_, last) in list(_buckets.items()):
+        if now - last > idle_max:
+            del _buckets[k]
+
 
 def allow_burst(key: str, capacity: float = 10.0, refill_per_sec: float = 2.0,
                 now: float | None = None) -> bool:
     """True if *key* may make a request. Burst up to *capacity*, then
     *refill_per_sec* sustained. *now* is injectable for tests."""
     ts = time.time() if now is None else now
+    _evict_idle(ts, capacity, refill_per_sec)
     tokens, last = _buckets.get(key, (capacity, ts))
     tokens = min(capacity, tokens + max(0.0, ts - last) * refill_per_sec)
     if tokens >= 1.0:

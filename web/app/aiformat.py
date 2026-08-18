@@ -320,3 +320,55 @@ def format_speaker(stats: dict, profile: dict) -> str:
             lines.append(f"- {human_date(r.get('date'))}: {r.get('section_header')}"
                          f"{summary} (speech_id: {r['id']})")
     return head + "\n".join(lines)
+
+
+def format_members_index(stats: dict, rows: list[dict], total: int,
+                         page: int, pages: int,
+                         filters: dict | None = None) -> str:
+    """The members index as one line per member.
+
+    Deliberately a pointer format, not a profile format: the line carries the
+    canonical key so an agent can follow up with /members/<key>?format=md for
+    the full record, rather than this endpoint trying to be that record for
+    every member on the page at once.
+
+    The rate is labelled "per sitting day of their house" for the same reason
+    the profile is — it is speech_count / days THEIR house sat, so a value
+    below 1.0 is a real, honest number and not a rounding artefact.
+    """
+    active = " · ".join(f"{k}={v}" for k, v in sorted((filters or {}).items())
+                        if v)
+    scope = f"page {page} of {pages} ({total:,} members total)"
+    if active:
+        scope += f", filtered: {active}"
+    note = ("Follow up on any member with /members/<key>?format=md — the key "
+            "is the last field on each line.",)
+    head = envelope(stats, "members index", scope,
+                    source_url=f"{SITE}/members", notes=note)
+    lines = []
+    for r in rows:
+        name = r.get("display_name") or r.get("name")
+        parties = " → ".join(r.get("parties") or
+                             ([r["party"]] if r.get("party") else []))
+        houses = ", ".join(r.get("houses") or [])
+        first, last = r.get("first_seen"), r.get("last_seen")
+        years = ""
+        if first:
+            years = str(first)[:4] + "–" + ("now" if r.get("is_current")
+                                            else (str(last)[:4] if last else "?"))
+        rate = r.get("speeches_per_sitting_day")
+        bits = [x for x in (
+            name,
+            parties or None,
+            r.get("electorate"),
+            houses or None,
+            years or None,
+            f"{r.get('speech_count', 0)} speeches",
+            (f"{float(rate):.2f} per sitting day of their house"
+             if rate is not None else None),
+            f"key: {r.get('name')}",
+        ) if x]
+        lines.append("- " + " — ".join(bits))
+    if not lines:
+        return head + "\n\nNo members match these filters."
+    return head + "\n\n" + "\n".join(lines)

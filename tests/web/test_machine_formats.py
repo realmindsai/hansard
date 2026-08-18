@@ -112,5 +112,8 @@ class TestLlmsTxt:
         assert r.headers["content-type"].startswith("text/plain")
         assert "/mcp" in r.text
         assert "format=md" in r.text
+        # the members index, not just the per-member profile: an agent needs a
+        # way to enumerate members before it can ask about one
+        assert "/members?format=md" in r.text
         assert "2018" in r.text  # coverage window
         assert "verbatim" in r.text.lower()
