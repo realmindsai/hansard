@@ -8,6 +8,7 @@ from hansard.extract.store import (
 )
 from hansard.extract.store import rebuild_speakers
 from hansard.extract.store import rebuild_roles
+from hansard.extract.store import rebuild_interjections
 
 
 def _ref(seq=1, uuid="abc-123", doc=1):
@@ -215,3 +216,56 @@ def test_rebuild_roles_creates_ranges_and_cleans_electorate(conn):
     assert first_seen == "2099-01-01" and last_seen == "2099-01-02"
     assert speech_count == 2
     assert electorate == "Testville"
+
+
+def test_rebuild_interjections_resolves_named_and_anonymous(conn):
+    """hansard-interject: rebuild_interjections mines interjections from speech
+    text — one named+resolvable (interjector exists in speakers), one
+    named+unresolvable (no matching speaker), one anonymous."""
+    text = (
+        "I move that this bill be read a second time. "
+        "Jane Citizen interjected. "
+        "John Doe interjected. "
+        "Members interjecting. "
+        "Thank you, Speaker."
+    )
+    upsert_speech(
+        conn, _ref(seq=40, uuid="u40", doc=1),
+        SpeechDetail(body_text=text, speaker_formal="Test MEMBER",
+                     speaker_electorate="Testville", time_of_day="10:00"),
+        raw_html_path="f",
+    )
+    # "Jane Citizen" must exist in `speakers` for interjector_key to resolve.
+    r_other = SpeechRef(
+        api_uuid="u41", api_doc_index=1, sequence_id=41,
+        house="Legislative Assembly", speaker_name="Jane Citizen",
+        speaker_party="LIB", activity_type="Bills",
+        debate_title="OTHER", pdf_url="https://e/z.pdf",
+        sitting_date=date(2099, 1, 3),
+    )
+    upsert_speech(conn, r_other, _detail(), raw_html_path="g")
+    rebuild_speakers(conn)
+    # rebuild_interjections reads speeches.speaker_key, populated separately
+    # by the `rebuild-speakers` CLI's canonical_key sweep — reproduce here.
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE speeches SET speaker_key = 'test member' "
+            "WHERE date = '2099-01-01' AND sequence_id = 40"
+        )
+
+    n = rebuild_interjections(conn)
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT target_key, interjector_key, interjector_raw, date, section_header "
+            "FROM interjections ORDER BY id"
+        )
+        rows = cur.fetchall()
+
+    assert n == 3
+    assert len(rows) == 3
+    target_key, interjector_key, interjector_raw, iday, section = rows[0]
+    assert target_key == "test member" and iday == "2099-01-01"
+    assert interjector_key == "jane citizen" and interjector_raw == "Jane Citizen"
+    assert rows[1][1] is None and rows[1][2] == "John Doe"
+    assert rows[2][1] is None and rows[2][2] == "Members interjecting"

@@ -332,3 +332,47 @@ def rebuild_roles(conn) -> int:
             cur.execute("UPDATE speakers SET electorate = %s WHERE name = %s",
                         [elec, key])
     return len(roles)
+
+
+_INTERJECTION_SOURCE_SQL = """
+    SELECT id, speaker_key, date, section_header, text
+    FROM speeches
+    WHERE source_method = 'api' AND speaker_key IS NOT NULL
+      AND text ILIKE '%interject%';
+"""
+
+
+def rebuild_interjections(conn) -> int:
+    """Wipe and rebuild interjections by mining speech text. No commit.
+
+    Only speeches whose text mentions 'interject' are fetched — <5% of the
+    corpus — so the full-text transfer stays small.
+    """
+    from hansard.interject import extract_interjections
+    from hansard.names import canonical_key
+    with conn.cursor() as cur:
+        cur.execute("SELECT name FROM speakers;")
+        known = {r[0] for r in cur.fetchall()}
+        cur.execute(_INTERJECTION_SOURCE_SQL)
+        cols = [d[0] for d in cur.description]
+        rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+        # DELETE, not TRUNCATE — see rebuild_speakers above for why: TRUNCATE
+        # needs ACCESS EXCLUSIVE, which would block behind a concurrent
+        # reader indefinitely on a live site. This table is small enough
+        # that DELETE costs nothing.
+        cur.execute("DELETE FROM interjections;")
+        n = 0
+        for row in rows:
+            for name in extract_interjections(row["text"]):
+                key = canonical_key(name) if name else None
+                cur.execute("""
+                    INSERT INTO interjections
+                        (speech_id, target_key, interjector_key,
+                         interjector_raw, date, section_header)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                """, [row["id"], row["speaker_key"],
+                      key if key in known else None,
+                      name or "Members interjecting",
+                      row["date"] or "", row["section_header"]])
+                n += 1
+    return n

@@ -241,5 +241,31 @@ def mine_roles_cmd():
         conn.close()
 
 
+@cli.command("mine-interjections")
+def mine_interjections_cmd():
+    """Rebuild interjections by mining speech text.
+
+    Run after rebuild-speakers — depends on speeches.speaker_key already
+    being populated by that command's canonical_key sweep.
+    """
+    import psycopg2
+    from hansard.extract.store import rebuild_interjections
+
+    dsn = os.environ.get(
+        "HANSARD_PG_DSN",
+        "host=localhost port=5433 dbname=hansard user=hansard_svc password=hansard_dev",
+    )
+    conn = psycopg2.connect(dsn)
+    try:
+        n = rebuild_interjections(conn)
+        conn.commit()
+        click.echo(f"interjections rebuilt: {n} rows")
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 if __name__ == "__main__":
     cli()
