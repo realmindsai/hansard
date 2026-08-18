@@ -453,8 +453,13 @@ def test_hero_standfirst_uses_summary_if_populated(client, pg_conn):
         pytest.skip("No speeches loaded")
     if not cards[0].get("summary"):
         pytest.skip("Lead debate has no AI summary — run generate-summaries first")
+    # Compare against the escaped form: the page is HTML, and any summary
+    # containing an apostrophe ("the Minister's selection of 14 days") renders
+    # as &#39;. The raw-substring assertion passed only for as long as the lead
+    # summary happened to contain nothing escapable.
+    import html as _html
     resp = client.get("/")
-    assert cards[0]["summary"][:50] in resp.text
+    assert _html.escape(cards[0]["summary"][:50]) in resp.text
 
 
 def test_feed_has_no_duplicate_debate_cards(client, pg_conn):
@@ -667,3 +672,36 @@ def test_sitting_day_names_the_chamber_in_words(client, pg_conn):
     body = client.get(f"/sittings/{latest}").text.split("</head>")[-1]
     assert re.search(r">(Council|Assembly)<", body)
     assert not re.search(r">\s*(LA|LC)\s*<", body)
+
+
+def test_featured_card_summary_comes_from_the_earliest_contribution(client, pg_conn):
+    """The hero must not change because rows moved in the heap.
+
+    _fetch_featured had no ORDER BY, and build_debate_cards takes the FIRST
+    non-null summary it sees. Row order for an unordered scan is a Postgres
+    implementation detail, so rewriting rows — as the paragraph backfill did to
+    50,488 of them — silently changed which speech's summary led the homepage.
+    The corpus had not changed; only the heap had.
+
+    Pinning it to spoken order also makes the card mean something: the summary
+    and quote come from the start of the debate rather than an arbitrary point
+    in it.
+    """
+    from web.app.routers.speakers import _fetch_featured
+    cards = _fetch_featured(limit=1)
+    if not cards:
+        pytest.skip("No speeches loaded")
+    card = cards[0]
+    with pg_conn.cursor() as cur:
+        cur.execute("""
+            SELECT summary FROM speeches
+            WHERE date = %s AND section_header = %s
+              AND summary IS NOT NULL AND length(text) > 200
+              AND speaker IS NOT NULL
+            ORDER BY sequence_id
+            LIMIT 1
+        """, [card["date"], card["section_header"]])
+        row = cur.fetchone()
+    if row is None:
+        pytest.skip("Lead debate has no summarised contribution")
+    assert card["summary"] == row[0]

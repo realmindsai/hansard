@@ -160,6 +160,14 @@ def _fetch_featured(limit: int = 6, since: str = "all") -> list[dict]:
                   AND s.speaker IS NOT NULL
                   AND LENGTH(s.text) > 200
                   {since_clause_outer}
+                -- Spoken order, explicitly. build_debate_cards takes the first
+                -- non-null summary and the first quote it sees, so without this
+                -- the homepage hero depended on Postgres' heap order: the
+                -- paragraph backfill rewrote 50,488 rows, moved them, and
+                -- changed which speech led the card without the corpus
+                -- changing at all. Ordering also makes the card meaningful —
+                -- the summary and quote come from the start of the debate.
+                ORDER BY s.sequence_id
             """)
             rows = [dict(r) for r in cur.fetchall()]
 
