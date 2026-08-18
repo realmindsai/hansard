@@ -8,12 +8,17 @@
       never matched the speakers table, so the column was empty for everyone
   Names come from display_name, preserved verbatim from the record; the old
   `| title` filter produced "Bev Mcarthur" from a source that said "McArthur".
+
+  2026-08-18 members-pages (Task 10): the "show all" escape hatch is gone —
+  replaced by real pagination (page_size=25) — and each row leads with a
+  portrait or a party-coloured monogram, and a party timeline (a member who
+  crossed the floor shows every party they held, not just the current one).
 #}
 {% macro sort_link(label, key, current, align='left') %}
   <th style="text-align:{{ align }}">
     <a class="vh-sort {% if current == key %}vh-sort--active{% endif %}"
        href="#"
-       hx-get="/speakers?sort={{ key }}"
+       hx-get="/members?sort={{ key }}"
        hx-target="#speaker-grid" hx-swap="innerHTML"
        hx-include="#member-controls"
        {% if current == key %}aria-sort="descending"{% endif %}>{{ label }}{% if current == key %} ↓{% endif %}</a>
@@ -23,6 +28,7 @@
 <table class="vh-members-table">
   <thead>
     <tr>
+      <th></th>
       {{ sort_link('Name', 'name', sort) }}
       <th>Party</th>
       {{ sort_link('Active', 'recent', sort) }}
@@ -33,11 +39,28 @@
   </thead>
   <tbody>
   {% for s in speakers %}
+  {% set words = (s.display_name or s.name).split() %}
+  {% set initials = ((words[0][0] ~ words[-1][0]) | upper) if words else '?' %}
   <tr>
-    <td><a class="vh-link" href="/speaker/{{ s.name | urlencode }}">{{ s.display_name or s.name }}</a></td>
-    <td>{% if s.party %}<span class="vh-party vh-party--{{ s.party }}">{{ s.party }}</span>{% endif %}</td>
+    <td>
+      {% if s.portrait %}
+      <img src="/static/portraits/{{ s.name | urlencode }}.jpg" width="28" height="28"
+           style="border-radius:50%;object-fit:cover;vertical-align:middle"
+           alt="{{ s.display_name or s.name }}">
+      {% else %}
+      <svg class="vh-monogram" width="28" height="28" viewBox="0 0 28 28" role="img"
+           aria-label="{{ s.display_name or s.name }}">
+        <circle class="vh-party--{{ s.party or 'unknown' }}" cx="14" cy="14" r="14"></circle>
+        <text x="14" y="15" text-anchor="middle" dominant-baseline="middle">{{ initials }}</text>
+      </svg>
+      {% endif %}
+    </td>
+    <td><a class="vh-link" href="/members/{{ s.name | urlencode }}">{{ s.display_name or s.name }}</a></td>
+    <td>
+      {% for p in s.parties %}<span class="vh-party vh-party--{{ p }}">{{ p }}</span>{% if not loop.last %} → {% endif %}{% endfor %}
+    </td>
     <td class="vh-mono" style="font-size:11px">
-      {{ (s.first_seen or '?')[:4] }}–{{ (s.last_seen or '?')[:4] }}
+      {{ (s.first_seen or '?')[:4] }}–{% if s.is_current %}now{% else %}{{ (s.last_seen or '?')[:4] }}{% endif %}
     </td>
     <td style="text-align:right;font-family:var(--vh-mono);font-size:12px">
       {% if s.speeches_per_sitting_day %}{{ '%.1f' | format(s.speeches_per_sitting_day) }}{% else %}—{% endif %}
@@ -64,23 +87,27 @@
     </td>
   </tr>
   {% else %}
-  <tr><td colspan="6" class="vh-meta">No members match these filters.</td></tr>
+  <tr><td colspan="7" class="vh-meta">No members match these filters.</td></tr>
   {% endfor %}
   </tbody>
 </table>
 
-{# Show-all control. Only offered when there is more to see. #}
-{% if total_matching and speakers|length < total_matching %}
-<div style="padding:12px 0;font-family:var(--vh-sans);font-size:12px">
-  <span style="color:var(--vh-mute)">
-    Showing {{ speakers|length }} of {{ total_matching }} members
-  </span>
-  <a class="vh-link" style="margin-left:10px" href="#"
-     hx-get="/speakers?all=1" hx-target="#speaker-grid" hx-swap="innerHTML"
-     hx-include="#member-controls">Show all {{ total_matching }} →</a>
-</div>
-{% elif total_matching %}
-<div style="padding:12px 0;font-family:var(--vh-sans);font-size:12px;color:var(--vh-mute)">
-  Showing all {{ total_matching }} members
+{% if total_matching %}
+<div class="vh-pagination" id="member-pagination">
+  <span>Page {{ page }} of {{ pages }} &middot; {{ total_matching }} member{{ '' if total_matching == 1 else 's' }}</span>
+  {% if page > 1 %}
+  <a class="vh-link" href="/members?{{ base_qs }}{{ '&' if base_qs }}page={{ page - 1 }}"
+     hx-get="/members?page={{ page - 1 }}" hx-target="#speaker-grid" hx-swap="innerHTML"
+     hx-include="#member-controls">‹ prev</a>
+  {% else %}
+  <span style="color:var(--vh-mute)">‹ prev</span>
+  {% endif %}
+  {% if page < pages %}
+  <a class="vh-link" href="/members?{{ base_qs }}{{ '&' if base_qs }}page={{ page + 1 }}"
+     hx-get="/members?page={{ page + 1 }}" hx-target="#speaker-grid" hx-swap="innerHTML"
+     hx-include="#member-controls">next ›</a>
+  {% else %}
+  <span style="color:var(--vh-mute)">next ›</span>
+  {% endif %}
 </div>
 {% endif %}

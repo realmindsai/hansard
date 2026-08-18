@@ -6,13 +6,29 @@
   applied — they are now real checkboxes with a visible checked state, and the
   count label next to the heading is swapped by the same htmx request so the
   reader can see how many rows the filter matched.
+
+  2026-08-18 members-pages (Task 10): party chips are now dynamic (top 8 by
+  member count, rest under "Other"), chamber and status joined era/party as
+  real filters, and every control binds its current value/checked/selected
+  state from the query params the route was actually called with — the state-
+  binding regression this replaces silently dropped that feedback on reload.
+  Context vars default safely so home.html (which shares this partial without
+  passing every /members-only param) still renders.
 #}
+{% set q = q | default('') %}
+{% set era = era | default([]) %}
+{% set party = party | default([]) %}
+{% set chamber = chamber | default([]) %}
+{% set status = status | default('') %}
+{% set sort = sort | default('rate') %}
+{% set party_options = party_options | default([]) %}
+{% set other_party_options = other_party_options | default([]) %}
 <div id="member-controls"
      style="display:flex;gap:16px;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap">
-  <input type="search" name="q"
+  <input type="search" name="q" value="{{ q }}"
     style="padding:8px 12px;border:1px solid var(--vh-rule);border-radius:4px;font-family:var(--vh-serif);font-size:15px;background:var(--vh-card);outline:none;min-width:200px"
     placeholder="Filter members…"
-    hx-get="/speakers"
+    hx-get="/members"
     hx-trigger="input changed delay:200ms"
     hx-target="#speaker-grid"
     hx-swap="innerHTML"
@@ -21,17 +37,8 @@
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     {% for label, value in [('Andrews era', 'andrews'), ('Allan era', 'allan'), ('Bracks era', 'bracks')] %}
     <label class="vh-filter-chip">
-      <input type="checkbox" name="era" value="{{ value }}"
-             hx-get="/speakers" hx-trigger="change"
-             hx-target="#speaker-grid" hx-swap="innerHTML"
-             hx-include="#member-controls">
-      {{ label }}
-    </label>
-    {% endfor %}
-    {% for label, value in [('ALP', 'ALP'), ('Liberal', 'LIB'), ('Greens', 'GRN'), ('IND', 'IND')] %}
-    <label class="vh-filter-chip">
-      <input type="checkbox" name="party" value="{{ value }}"
-             hx-get="/speakers" hx-trigger="change"
+      <input type="checkbox" name="era" value="{{ value }}" {% if value in era %}checked{% endif %}
+             hx-get="/members" hx-trigger="change"
              hx-target="#speaker-grid" hx-swap="innerHTML"
              hx-include="#member-controls">
       {{ label }}
@@ -39,19 +46,71 @@
     {% endfor %}
   </div>
 
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    {% for opt in party_options %}
+    <label class="vh-filter-chip">
+      <input type="checkbox" name="party" value="{{ opt.party }}" {% if opt.party in party %}checked{% endif %}
+             hx-get="/members" hx-trigger="change"
+             hx-target="#speaker-grid" hx-swap="innerHTML"
+             hx-include="#member-controls">
+      {{ opt.party }} <span style="color:var(--vh-mute)">({{ opt.n }})</span>
+    </label>
+    {% endfor %}
+    {% if other_party_options %}
+    <label class="vh-filter-chip" style="border:0;padding-left:0">
+      <span style="color:var(--vh-mute)">Other</span>
+      <select name="party" multiple size="1"
+              hx-get="/members" hx-trigger="change"
+              hx-target="#speaker-grid" hx-swap="innerHTML"
+              hx-include="#member-controls"
+              style="font-family:var(--vh-sans);font-size:12px;padding:2px 4px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card)">
+        {% for opt in other_party_options %}
+        <option value="{{ opt.party }}" {% if opt.party in party %}selected{% endif %}>{{ opt.party }} ({{ opt.n }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+  </div>
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    {% for label, value in [('Assembly', 'assembly'), ('Council', 'council')] %}
+    <label class="vh-filter-chip">
+      <input type="checkbox" name="chamber" value="{{ value }}" {% if value in chamber %}checked{% endif %}
+             hx-get="/members" hx-trigger="change"
+             hx-target="#speaker-grid" hx-swap="innerHTML"
+             hx-include="#member-controls">
+      {{ label }}
+    </label>
+    {% endfor %}
+  </div>
+
+  <label class="vh-filter-chip" style="border:0;padding-left:0">
+    <span style="color:var(--vh-mute)">Status</span>
+    <select name="status"
+            hx-get="/members" hx-trigger="change"
+            hx-target="#speaker-grid" hx-swap="innerHTML"
+            hx-include="#member-controls"
+            style="font-family:var(--vh-sans);font-size:12px;padding:4px 6px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card)">
+      <option value="" {% if status == '' %}selected{% endif %}>All</option>
+      <option value="current" {% if status == 'current' %}selected{% endif %}>Current</option>
+      <option value="former" {% if status == 'former' %}selected{% endif %}>Former</option>
+    </select>
+  </label>
+
   {# Sort control: the table was previously sorted only by raw speech count,
      which ranks longevity rather than activity. #}
   <label class="vh-filter-chip" style="border:0;padding-left:0">
     <span style="color:var(--vh-mute)">Sort</span>
     <select name="sort"
-            hx-get="/speakers" hx-trigger="change"
+            hx-get="/members" hx-trigger="change"
             hx-target="#speaker-grid" hx-swap="innerHTML"
             hx-include="#member-controls"
             style="font-family:var(--vh-sans);font-size:12px;padding:4px 6px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card)">
-      <option value="rate">Speeches per sitting day</option>
-      <option value="total">Total speeches</option>
-      <option value="name">Name</option>
-      <option value="recent">Most recently seen</option>
+      <option value="rate" {% if sort == 'rate' %}selected{% endif %}>Speeches per sitting day</option>
+      <option value="total" {% if sort == 'total' %}selected{% endif %}>Total speeches</option>
+      <option value="name" {% if sort == 'name' %}selected{% endif %}>Name</option>
+      <option value="recent" {% if sort == 'recent' %}selected{% endif %}>Most recently seen</option>
+      <option value="first" {% if sort == 'first' %}selected{% endif %}>First seen</option>
     </select>
   </label>
 </div>

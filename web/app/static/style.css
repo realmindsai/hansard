@@ -520,12 +520,36 @@ body {
 /* ============================================================
    Party tag
    ============================================================ */
-.vh-party { font-family: var(--vh-sans); font-size: 9px; font-weight: 700; letter-spacing: 0.1em; padding: 2px 5px; border-radius: 2px; color: #fff; vertical-align: middle; }
-.vh-party--ALP { background: #D03835; }
-.vh-party--LIB { background: #1A4E8A; }
-.vh-party--NAT { background: #006A4E; }
-.vh-party--GRN { background: #008844; }
-.vh-party--IND { background: #555; }
+/* Each party sets --vh-party-c only (a token, not a rule) so the same colour
+   drives two different consumers: the .vh-party badge's background AND the
+   members-index row monogram's circle fill (.vh-monogram below). Was
+   `background: <hex>` directly on each .vh-party--XXX rule pre-2026-08-18;
+   colours are unchanged, only where they live moved. */
+.vh-party { font-family: var(--vh-sans); font-size: 9px; font-weight: 700; letter-spacing: 0.1em; padding: 2px 5px; border-radius: 2px; color: #fff; vertical-align: middle; background: var(--vh-party-c, var(--vh-mute)); }
+.vh-party--ALP { --vh-party-c: #D03835; }
+.vh-party--LIB { --vh-party-c: #1A4E8A; }
+.vh-party--NAT { --vh-party-c: #006A4E; }
+.vh-party--GRN { --vh-party-c: #008844; }
+.vh-party--IND { --vh-party-c: #555; }
+.vh-party--DLP { --vh-party-c: #7B3F00; }
+.vh-party--SFF { --vh-party-c: #4B7F2D; }
+.vh-party--AJP { --vh-party-c: #6B2D5C; }
+.vh-party--LCV { --vh-party-c: #C99B1D; }
+.vh-party--TM  { --vh-party-c: #A6373C; }
+.vh-party--LD  { --vh-party-c: #F2A900; }
+.vh-party--SA  { --vh-party-c: #2D6E8E; }
+.vh-party--RP  { --vh-party-c: #444444; }
+/* Fallback for a member with no recorded party, or a code not in this list —
+   never leave --vh-party-c unset, which would fall through to transparent. */
+.vh-party--unknown { --vh-party-c: var(--vh-mute); }
+
+/* Row-leading monogram (members index): a coloured initials circle standing
+   in for a portrait when speakers.portrait is false. */
+.vh-monogram circle { fill: var(--vh-party-c, var(--vh-mute)); }
+.vh-monogram text { fill: var(--vh-white); font-family: var(--vh-sans); font-size: 11px; font-weight: 700; }
+
+/* Members-index pagination footer, replacing the old "show all N" control. */
+.vh-pagination { display: flex; align-items: center; gap: 14px; padding: 12px 0; font-family: var(--vh-sans); font-size: 12px; color: var(--vh-mute); }
 
 /* ============================================================
    Members / speaker grid  (home page)

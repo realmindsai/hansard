@@ -1,7 +1,9 @@
+import time
 from datetime import date, timedelta
 from typing import List
+from urllib.parse import urlencode
 from fastapi import APIRouter, Request, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from ..db import get_conn
 from ..templates_config import templates
 from ..constants import ERAS
@@ -12,9 +14,9 @@ import psycopg2.extras
 router = APIRouter()
 
 
-# Default view is bounded — the page previously rendered every member as one
-# ~200-row wall (hansard-ws5).
-DEFAULT_MEMBER_LIMIT = 20
+# Members index is paginated rather than bounded-with-a-show-all-escape-hatch
+# (hansard-ws5 -> 2026-08-18 members-pages redesign).
+PAGE_SIZE = 25
 
 # Whitelisted sort expressions. Never interpolate a user-supplied sort key.
 _SORTS = {
@@ -22,22 +24,58 @@ _SORTS = {
     "total": "speech_count DESC",
     "name": "coalesce(display_name, name) ASC",
     "recent": "last_seen DESC NULLS LAST",
+    "first": "first_seen ASC NULLS LAST",
 }
 DEFAULT_SORT = "rate"
+
+# chamber= query values map to the houses[] values speakers.houses carries.
+_CHAMBER_HOUSES = {
+    "assembly": "Legislative Assembly",
+    "council": "Legislative Council",
+}
+
+# Whole-fetch cache, keyed on the full param tuple — same shape as
+# web/app/bills.py's fetch_bills() cache, generalised to a dict because this
+# fetch is parameterised (bills.py's isn't).
+_MEMBERS_CACHE_TTL = 300
+_members_cache: dict[tuple, tuple[float, tuple]] = {}
+
+
+def _clear_members_cache() -> None:
+    """Test-only hook. The cache is process-global and shared by every request
+    through the app, so a test that commits fixture rows, asserts against them,
+    then deletes them again must clear this or a later test with the same
+    param tuple can be served the first test's stale, now-deleted rows."""
+    _members_cache.clear()
 
 
 def _fetch_speakers(q: str = "", era: list[str] | None = None,
                     party: list[str] | None = None,
-                    limit: int = DEFAULT_MEMBER_LIMIT,
-                    sort: str = DEFAULT_SORT) -> tuple[list[dict], int, str]:
-    """Return (rows, total_matching, sort_key).
+                    chamber: list[str] | None = None,
+                    status: str = "",
+                    sort: str = DEFAULT_SORT,
+                    page: int = 1,
+                    page_size: int = PAGE_SIZE,
+                    ) -> tuple[list[dict], int, str, int, int]:
+    """Return (rows, total_matching, sort_key, page, pages).
 
-    total_matching is the count BEFORE the limit, so the UI can say "showing 20
-    of 193" and offer to show the rest.
+    total_matching is the count BEFORE the LIMIT/OFFSET, so the UI can say
+    "page 2 of 8 - 193 members". Every param defaults so home() can keep
+    calling this bare.
     """
     era = era or []
     party = party or []
+    chamber = chamber or []
     sort = sort if sort in _SORTS else DEFAULT_SORT
+    page = page if page and page > 0 else 1
+
+    cache_key = (q, tuple(era), tuple(party), tuple(chamber), status, sort,
+                page, page_size)
+    now = time.monotonic()
+    cached = _members_cache.get(cache_key)
+    if cached and (now - cached[0]) < _MEMBERS_CACHE_TTL:
+        return cached[1]
+
     where_parts = []
     params: list = []
 
@@ -65,9 +103,23 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
         where_parts.append("party = ANY(%s)")
         params.append(party)
 
+    # houses is a TEXT[]; && is the array-overlap operator. Chamber values not
+    # in the map are ignored rather than raising, same as an unknown sort key.
+    houses = [_CHAMBER_HOUSES[c] for c in chamber if c in _CHAMBER_HOUSES]
+    if houses:
+        where_parts.append("houses && %s::text[]")
+        params.append(houses)
+
+    if status == "current":
+        where_parts.append("is_current IS TRUE")
+    elif status == "former":
+        where_parts.append("(is_current IS FALSE OR is_current IS NULL)")
+
     where = "WHERE " + " AND ".join(where_parts) if where_parts else ""
     count_params = list(params)
-    params.append(limit)
+
+    offset = (page - 1) * page_size
+    page_params = list(params) + [page_size, offset]
 
     with get_conn() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -76,41 +128,79 @@ def _fetch_speakers(q: str = "", era: list[str] | None = None,
 
             cur.execute(f"""
                 SELECT name, display_name, first_seen, last_seen, speech_count, party,
-                       sitting_days, speeches_per_sitting_day
+                       sitting_days, speeches_per_sitting_day, is_current,
+                       house_sitting_days, portrait, pov_url
                 FROM speakers {where}
                 ORDER BY {_SORTS[sort]}
-                LIMIT %s
-            """, params)
+                LIMIT %s OFFSET %s
+            """, page_params)
             speakers = [dict(r) for r in cur.fetchall()]
 
-            # Sparklines — always all-time, independent of era/party filter
-            cur.execute("""
-                SELECT speaker AS spk,
-                       EXTRACT(year FROM date::date)::int AS yr,
-                       COUNT(*) AS n
-                FROM speeches
-                WHERE date IS NOT NULL AND date <> ''
-                GROUP BY speaker, yr
-                ORDER BY speaker, yr
-            """)
-            sparkline_rows = cur.fetchall()
+            names = [s["name"] for s in speakers]
 
-    # Key sparklines on the SAME canonical key the speakers table uses. Keying on
-    # raw lower(speaker) silently produced empty activity columns for every
-    # member whose name has a spelling variant, because the keys never matched.
-    sparklines: dict[str, dict[int, int]] = {}
-    for row in sparkline_rows:
-        key = canonical_key(row["spk"])
-        if not key:
-            continue
-        by_year = sparklines.setdefault(key, {})
-        by_year[row["yr"]] = by_year.get(row["yr"], 0) + row["n"]
+            # Sparklines: precomputed per-year counts, keyed directly on the
+            # canonical name speaker_year_counts already carries — no Python
+            # canonical_key folding needed now that rebuild_speakers writes
+            # this table (replaces the old per-request speeches GROUP BY).
+            sparklines: dict[str, dict[int, int]] = {}
+            if names:
+                cur.execute("""
+                    SELECT speaker_key, year, n FROM speaker_year_counts
+                    WHERE speaker_key = ANY(%s)
+                """, [names])
+                for row in cur.fetchall():
+                    by_year = sparklines.setdefault(row["speaker_key"], {})
+                    by_year[row["year"]] = by_year.get(row["year"], 0) + row["n"]
+
+            # Party timeline, scoped to the visible page's keys only.
+            party_timelines: dict[str, list[str]] = {}
+            if names:
+                cur.execute("""
+                    SELECT name, party, first_seen FROM speaker_parties
+                    WHERE name = ANY(%s) ORDER BY name, first_seen
+                """, [names])
+                for row in cur.fetchall():
+                    if not row["party"]:
+                        continue
+                    party_timelines.setdefault(row["name"], []).append(row["party"])
 
     for s in speakers:
         by_year = sparklines.get(s["name"], {})
         s["sparkline"] = sorted(by_year.items())
+        s["parties"] = party_timelines.get(s["name"],
+                                           [s["party"]] if s["party"] else [])
 
-    return speakers, total_matching, sort
+    pages = -(-total_matching // page_size) if total_matching else 1
+    result = (speakers, total_matching, sort, page, pages)
+    _members_cache[cache_key] = (now, result)
+    return result
+
+
+def _fetch_party_options(limit_chips: int = 8) -> tuple[list[dict], list[dict]]:
+    """(top chips, the rest) — parties by member count, most common first.
+
+    Independent of any current filter selection: the control bar should always
+    offer every party that appears anywhere in speakers, not just the ones in
+    the current result page.
+    """
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("""
+                SELECT party, count(*) AS n FROM speakers
+                WHERE party IS NOT NULL
+                GROUP BY 1 ORDER BY 2 DESC, 1
+            """)
+            rows = [dict(r) for r in cur.fetchall()]
+    return rows[:limit_chips], rows[limit_chips:]
+
+
+def _controls_context(q, era, party, chamber, status, sort):
+    party_options, other_party_options = _fetch_party_options()
+    return {
+        "q": q, "era": era, "party": party, "chamber": chamber,
+        "status": status, "sort": sort,
+        "party_options": party_options, "other_party_options": other_party_options,
+    }
 
 
 def _fetch_featured(limit: int = 6, since: str = "all") -> list[dict]:
@@ -176,35 +266,59 @@ def _fetch_featured(limit: int = 6, since: str = "all") -> list[dict]:
 
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request, since: str = Query(default="all")):
-    speakers, total_matching, sort = _fetch_speakers()
+    speakers, total_matching, sort, page, pages = _fetch_speakers()
     featured = _fetch_featured(since=since)
-    return templates.TemplateResponse(request, "home.html", context={
+    context = {
         "speakers": speakers,
         "total_matching": total_matching,
-        "sort": sort,
+        "sort": sort, "page": page, "pages": pages, "page_size": PAGE_SIZE,
         "featured": featured,
         "since": since,
         "current_year": date.today().year,
         "active_nav": "home",
         "compact_header": False,
-    })
+        "base_qs": "",
+    }
+    context.update(_controls_context("", [], [], [], "", sort))
+    return templates.TemplateResponse(request, "home.html", context=context)
 
 
-@router.get("/speakers", response_class=HTMLResponse)
-def speakers_partial(
+@router.get("/members", response_class=HTMLResponse)
+def members_index(
     request: Request,
     q: str = Query(default=""),
     era: List[str] = Query(default=[]),
     party: List[str] = Query(default=[]),
+    chamber: List[str] = Query(default=[]),
+    status: str = Query(default=""),
     sort: str = Query(default=DEFAULT_SORT),
-    all: int = Query(default=0),
+    page: int = Query(default=1, ge=1),
 ):
-    # `all=1` is the "show all" affordance; otherwise stay bounded.
-    limit = 1000 if all else DEFAULT_MEMBER_LIMIT
-    speakers, total_matching, sort = _fetch_speakers(q, era=era, party=party,
-                                                    limit=limit, sort=sort)
-    context = {"speakers": speakers, "total_matching": total_matching, "sort": sort,
-               "compact_header": True, "active_nav": "members"}
+    speakers, total_matching, sort, page, pages = _fetch_speakers(
+        q, era=era, party=party, chamber=chamber, status=status,
+        sort=sort, page=page)
+
+    # Query string for the current filters MINUS page, so pagination's plain
+    # <a href> fallback (no htmx, no hx-include) still carries every filter.
+    qs_pairs: list[tuple[str, str]] = []
+    if q:
+        qs_pairs.append(("q", q))
+    qs_pairs.extend(("era", e) for e in era)
+    qs_pairs.extend(("party", p) for p in party)
+    qs_pairs.extend(("chamber", c) for c in chamber)
+    if status:
+        qs_pairs.append(("status", status))
+    if sort != DEFAULT_SORT:
+        qs_pairs.append(("sort", sort))
+    base_qs = urlencode(qs_pairs)
+
+    context = {
+        "speakers": speakers, "total_matching": total_matching,
+        "sort": sort, "page": page, "pages": pages, "page_size": PAGE_SIZE,
+        "base_qs": base_qs,
+        "compact_header": True, "active_nav": "members",
+    }
+    context.update(_controls_context(q, era, party, chamber, status, sort))
 
     # One URL, two representations. htmx swaps want just the table; a browser
     # following the nav link needs a whole page. Returning the fragment to
@@ -214,6 +328,18 @@ def speakers_partial(
         return templates.TemplateResponse(
             request, "partials/speaker_cards.html", context=context)
     return templates.TemplateResponse(request, "speakers.html", context=context)
+
+
+@router.get("/speakers")
+def speakers_redirect(request: Request):
+    """Task 10's members-index redesign renamed /speakers to /members.
+
+    301, not 302: this is a permanent rename, not a temporary detour, and a
+    permanent redirect lets browsers/crawlers update bookmarks and search
+    indexes rather than re-checking the old URL forever.
+    """
+    qs = request.url.query
+    return RedirectResponse(f"/members{'?' + qs if qs else ''}", status_code=301)
 
 
 @router.get("/speaker/{name}", response_class=HTMLResponse)
