@@ -18,6 +18,27 @@ _PREAMBLE = re.compile(
     r"^\s*(?P<name>[A-Z][^(:\n]{0,80}?)\s*\((?P<paren>[^)]{1,200})\)"
 )
 
+# A comma-separated segment starting with one of these keywords begins a new
+# role title. A segment that does NOT start with one of these is a
+# continuation of a compound portfolio title (e.g. "Minister for Corrections,
+# Youth Justice and Victim Support" is one role, not two).
+_ROLE_KEYWORDS = (
+    "Minister", "Shadow", "Leader", "Deputy", "Premier", "Treasurer",
+    "Attorney", "Assistant", "Parliamentary", "Cabinet", "Whip",
+    "Speaker", "President", "Chair", "Manager", "Special Minister",
+)
+
+
+def _merge_role_segments(segments: list[str]) -> list[str]:
+    """Rejoin comma-split segments that are continuations of one role title."""
+    roles: list[str] = []
+    for seg in segments:
+        if roles and not seg.startswith(_ROLE_KEYWORDS):
+            roles[-1] = f"{roles[-1]}, {seg}"
+        else:
+            roles.append(seg)
+    return roles
+
 
 @dataclass
 class Preamble:
@@ -38,7 +59,8 @@ def parse_preamble(text: str | None) -> Preamble | None:
     electorate = parts[0].strip() or None
     roles: list[str] = []
     if len(parts) == 2:
-        roles = [r.strip() for r in parts[1].split(",") if r.strip()]
+        segments = [r.strip() for r in parts[1].split(",") if r.strip()]
+        roles = _merge_role_segments(segments)
     return Preamble(electorate=electorate, roles=roles)
 
 

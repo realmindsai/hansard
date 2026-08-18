@@ -23,6 +23,20 @@ def test_time_only_parenthetical_is_not_electorate():
 def test_no_preamble():
     assert parse_preamble("I rise to speak on the bill.") is None
 
+def test_compound_role_title_stays_one_role():
+    p = parse_preamble("Anthony CARBINES (Ivanhoe – Minister for Corrections, "
+                       "Youth Justice and Victim Support) (09:39): I move —")
+    assert p.electorate == "Ivanhoe"
+    assert p.roles == ["Minister for Corrections, Youth Justice and Victim Support"]
+
+def test_mixed_role_list_still_splits():
+    p = parse_preamble("Anthony CARBINES (Ivanhoe – Leader of the House, "
+                       "Minister for Corrections, Youth Justice and Victim Support) "
+                       "(09:39): I move —")
+    assert p.electorate == "Ivanhoe"
+    assert p.roles == ["Leader of the House",
+                        "Minister for Corrections, Youth Justice and Victim Support"]
+
 def test_merge_roles_ranges_and_clean_electorate():
     rows = [
         {"speaker_key": "anthony carbines", "date": "2023-02-01",
