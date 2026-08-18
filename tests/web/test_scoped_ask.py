@@ -30,11 +30,21 @@ import pytest
 def test_scoped_cache_key_isolated():
     plain = normalise_question("What about housing?")
     scoped = normalise_question("What about housing?", speaker_key="kim o'keeffe")
-    assert plain != scoped and scoped.startswith("speaker:kim o'keeffe|")
+    assert plain != scoped and scoped.startswith("SPEAKER::kim o'keeffe|")
 
 
 def test_unscoped_key_unchanged():
     assert normalise_question("  What   ABOUT housing? ") == "what about housing?"
+
+
+def test_scoped_prefix_is_unforgeable_by_an_unscoped_question():
+    # An unscoped question cannot forge a scoped key: normalise_question
+    # casefolds unscoped input, so no user-typed text can ever produce the
+    # uppercase "SPEAKER::" prefix that marks a genuinely scoped key.
+    forged_as_unscoped = normalise_question("SPEAKER::kim o'keeffe|what about housing")
+    genuinely_scoped = normalise_question("what about housing", speaker_key="kim o'keeffe")
+    assert forged_as_unscoped != genuinely_scoped
+    assert forged_as_unscoped == "speaker::kim o'keeffe|what about housing"
 
 
 # --- DB-gated: hybrid_search scoping -------------------------------------

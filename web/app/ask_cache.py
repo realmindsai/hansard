@@ -38,13 +38,20 @@ def normalise_question(question: str | None, speaker_key: str | None = None) -> 
     (different retrieved excerpts), so it must not share a cache key. The
     scope is prefixed rather than appended so a scoped and unscoped key can
     never collide via string concatenation of the question text itself.
+
+    The prefix is uppercase ("SPEAKER::") deliberately: `base` (and every
+    unscoped key) is casefolded, so it can never contain an uppercase
+    character. That makes an unscoped question forging a scoped key
+    impossible — no user input can casefold to something starting with
+    "SPEAKER::", whereas a lowercase "speaker:" prefix could be typed
+    verbatim into an unscoped question and collide.
     """
     if not question:
         return ""
     base = _WHITESPACE.sub(" ", question).strip().casefold()
     if not base:
         return ""
-    return f"speaker:{speaker_key}|{base}" if speaker_key else base
+    return f"SPEAKER::{speaker_key}|{base}" if speaker_key else base
 
 
 def corpus_fingerprint_sql() -> str:
