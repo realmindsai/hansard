@@ -1,0 +1,139 @@
+# Fix wave — members-pages branch (2026-08-18)
+
+Final review-fix pass. All seven items done, TDD where behaviour changed
+(red test first, then implementation).
+
+Commits:
+- `f05d2a2` fix: decay is_current, bound caches, /members machine format + electorate
+- (this commit) docs: correct pipeline/tablespace facts, harden the members rollout
+
+## Per-fix status
+
+### FIX 1 — is_current decay (DONE)
+`web/db/fetch_portraits.py` gains `reset_is_current(conn)`: `UPDATE speakers
+SET is_current = NULL`, run at the top of the pass *inside* the DB block, so
+it happens only after the members-API fetch has already succeeded (a dead API
+raises before it, and therefore can never blank the column). Every run now
+re-derives the whole column: TRUE from an API match (`apply_member`) or the
+6-sitting-day recency fallback, FALSE otherwise.
+
+Test: `tests/web/test_fetch_portraits_db.py` (new) — a member pre-set TRUE who
+is neither returned by the API nor recently active ends up FALSE after
+reset → apply_member → set_is_current_fallback, while an API-matched member
+ends TRUE. No network. Every statement runs in the session `pg_conn`
+transaction and is rolled back in `finally`, because these helpers update the
+whole speakers table by design.
+
+### FIX 2 — unbounded caches (DONE)
+- `web/app/routers/speakers.py`: `_cache_put()` sweeps expired entries and
+  caps at `_MEMBERS_CACHE_MAX = 500`, dropping oldest-by-timestamp first.
+- `web/app/rate_limit.py`: `_evict_idle()` runs on every `allow_burst` insert,
+  dropping keys idle more than `10 × capacity/refill_per_sec` (50 s at the
+  /mcp defaults). Safe because such an entry had already refilled to full
+  capacity — dropping it and recreating it at capacity are the same thing.
+
+Tests: `TestMembersCacheBounds` (3 cases: cap, expiry sweep, oldest-first) in
+`tests/web/test_members_index.py`; `TestBucketEviction` (3 cases, including
+"eviction does not hand out free tokens") in `tests/unit/test_rate_limit.py`.
+All pre-existing rate-limit tests stay green.
+
+### FIX 3 — /members?format=md|json (DONE)
+New `aiformat.format_members_index(stats, rows, total, page, pages, filters)`:
+coverage envelope first, `This block: page X of Y (N members total)` plus the
+active filters, then one line per member — display_name, party timeline,
+electorate, houses, years active, speech_count, rate labelled "per sitting day
+of their house" (the honest label), and `key: <canonical key>` so an agent can
+follow up with `/members/<key>?format=md`. JSON goes through
+`aiformat.json_payload` with `total`/`page`/`pages`/`page_size`/`filters`
+added. `/llms.txt` now advertises `/members?format=md`.
+
+Tests: `TestMachineFormats` in `tests/web/test_members_index.py` (md envelope +
+fixture member + honest label + key; json parses with total; HTML unaffected
+without `format`), plus an assertion in `test_machine_formats.py::TestLlmsTxt`.
+
+### FIX 4 — index electorate (DONE)
+(a) `_fetch_speakers` text search is now
+`(name ILIKE %s OR display_name ILIKE %s OR electorate ILIKE %s)`.
+(b) The index SELECT fetches `electorate` and `houses`; `speaker_cards.html`
+renders a small muted electorate line under the name plus `.vh-chip--council` /
+`.vh-chip--assembly` chips derived from the `houses` array (a member who moved
+houses gets both).
+
+Tests: `TestElectorateSearch` (an electorate string sharing no substring with
+the name or key returns the member) and `TestIndexRowRendering` (electorate
+text + both chamber chips) in `tests/web/test_members_index.py`.
+
+### FIX 5 — party chips from speaker_parties (DONE)
+`_fetch_party_options` now reads
+`SELECT party, count(DISTINCT name) FROM speaker_parties …` — members-ever-in-
+that-party. Sourcing from `speakers.party` silently dropped every party a
+member has since left.
+
+Existing-test adjustment: `filter_fixture` in `tests/web/test_members_index.py`
+inserts a `speaker_parties` row per fixture member (which is what
+`rebuild-speakers` does in production) — otherwise `TestStateBinding` could no
+longer see an ALP chip. New test `TestPartyOptions` proves a party that exists
+ONLY in `speaker_parties` (not in `speakers.party`) appears in the options with
+the right member count.
+
+### FIX 6 — portrait file safety (DONE)
+`download_portrait` writes to `portrait_tmp_path(dest_path)` — a `.part`
+sibling in the same directory, so `os.replace` is atomic — then renames, and
+unlinks the scratch file on failure. The temp name deliberately does not end in
+`.jpg`, so a leftover from a killed run is never served as somebody's portrait.
+
+Test: `TestPortraitTmpPath` in `tests/unit/test_fetch_portraits.py` — pure path
+logic (same directory, not the final path, not `.jpg`). The download itself is
+still exercised only at rollout, per the original task brief.
+
+### FIX 7 — docs (DONE)
+`CLAUDE.md`:
+(a) Pipeline diagram + stage-2a row: `speaker_year_counts` is written by
+`rebuild-speakers`, not the mine-* stages (called out explicitly, since the
+sparklines depend on it and the mine stages are non-fatal).
+(b) Storage section: the `nvme | 17` expectation is gone — migration 005 took
+the count to roughly two dozen and every later migration moves it again, so the
+audit is now on shape (one row, `nvme`, nothing on `pg_default(HDD)`). The
+members-pages rollout step points at the same rule.
+(c) Rollout checklist rewritten in order: stop `hansard-refresh.timer` → `git
+pull --ff-only` → apply 005 → tablespace audit → backfill → **expect the first
+`fetch-portraits` to match zero photos**, inspect a live members-API row, fix
+`_IMAGE_FIELD_CANDIDATES`/`_POV_URL_FIELD_CANDIDATES`, re-run → deploy + smoke
+`?format=md` → semantic-mode scoped `/ask` on a low-volume member (retrieval
+count + latency) → the two verification queries (electorate dash-parse leftovers,
+per-house interjection NULL-rate to catch systematic "Hon." resolution failure
+in the Council) → restart the timer.
+(d) New bullet in the AI-interface rules: `/search`'s `speaker=` is an exact
+canonical-key match (run through `hansard.names.canonical_key`), not a
+substring — resolve the name first, or take the `key:` field from
+`/members?format=md`.
+
+## Test counts vs baseline
+
+| Suite | Baseline | After |
+|---|---|---|
+| `tests/web` | 21 failed, 169 passed, 16 skipped, 3 errors | 21 failed, **180 passed**, 16 skipped, 3 errors |
+| `tests/unit` | 237 passed | **242 passed** |
+| `tests/extract` | 35 passed, 15 skipped (50) | 35 passed, 15 skipped (50) |
+
+`comm` against `baseline_failures.txt` shows **zero new failures or errors** —
+the failing set is byte-identical to the baseline (the local scratch DB on
+:15544 is empty, so the corpus-dependent tests fail/skip exactly as before).
+`scripts/refresh_corpus.sh` was not touched.
+
+## Concerns / follow-ups
+
+- **Party chips now depend on `speaker_parties` being populated.** If that
+  table were ever empty (a fresh DB where `rebuild-speakers` has not run), the
+  filter bar would render no party chips at all, where before it fell back to
+  `speakers.party`. `rebuild-speakers` writes both, and the rollout runs it
+  first, so this is a "don't skip step 4" hazard rather than a live bug.
+- **`rate_limit.allow()`'s `_last` defaultdict is still unbounded.** It is
+  keyed per IP for `/ask` and was outside this brief's scope; it has the same
+  leak shape as `_buckets` and should get the same sweep.
+- **`fetch_portraits` field guesses remain unverified** against a live members
+  API response — that is now step 5 of the rollout rather than a silent
+  assumption, but the first run genuinely is expected to download nothing.
+- The `format=md` filter line always reports `sort=…` (there is always an
+  effective sort). Informative rather than noisy, but worth knowing it is not
+  evidence the user passed `sort`.

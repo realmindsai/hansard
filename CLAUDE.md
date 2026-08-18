@@ -9,7 +9,7 @@ Pipeline that turns Victorian Parliament Hansard speeches into a searchable corp
 ```
 scrape PDFs (bash, archival)        →  hansard_pdfs/*.pdf
 extract speeches (Python, primary)  →  Postgres speeches/speakers
-mine roles/interjections/portraits  →  Postgres speaker_roles/interjections/speaker_year_counts
+mine roles/interjections/portraits  →  Postgres speaker_roles/interjections + speakers.portrait
 embed chunks                        →  Postgres chunks (vector(1024) HNSW + tsvector GIN)
 web UI (FastAPI)                    →  hansard.realmindsai.com.au
 ```
@@ -24,7 +24,7 @@ Production runs on **totoro** (`/tank/code/hansard/`). Local dev on dewlap4 stay
 |---|---|---|---|
 | 1. Scrape PDFs | `download_hansard/` (bash, idempotent) | `hansard_pdfs/*.pdf` | Working. Weekly cron Sun 02:00 on totoro. Reference archive only — does not feed the speech corpus. |
 | 2. API extract | `src/hansard/extract/` + `hansard extract` CLI | `speeches`/`speakers` rows in Postgres `hansard` | Working. Phase 1 = 2018-present (~94k speeches across 354 sitting days). Cache under `/tank/code/hansard/hansard_cache/`. |
-| 2a. Mine roles/interjections/portraits | `hansard mine-roles`, `mine-interjections`, `fetch-portraits` CLIs | `speaker_roles`/`interjections`/`speaker_year_counts` rows + `speakers.portrait` | Working. Derived from `speakers`/`speaker_key`, so runs after rebuild-speakers. Non-fatal in the refresh script. |
+| 2a. Mine roles/interjections/portraits | `hansard mine-roles`, `mine-interjections`, `fetch-portraits` CLIs | `speaker_roles`/`interjections` rows + `speakers.portrait`/`pov_url`/`is_current` | Working. Derived from `speakers`/`speaker_key`, so runs after rebuild-speakers. Non-fatal in the refresh script. **`speaker_year_counts` is NOT written here** — `hansard rebuild-speakers` writes it (the index sparklines read it), so a mine-* stage failing never empties it. |
 | 3. Embeddings | `web/db/embed.py` | `chunks` rows + 1024-dim BGE embeddings | Working. Run after each extraction batch. ~156k chunks for the Phase 1 corpus. |
 | 4. Web | `web/app/` + `web/hansard.service` | FastAPI on totoro:8200 (proxied to `hansard.realmindsai.com.au`) | Working. Reads Postgres `speeches`/`chunks`/`speakers`/`speaker_roles`/`interjections`. Routes: `/members` (canonical index), `/members/<key>` (canonical profile); `/speakers` and `/speaker/<name>` 301-redirect to these. |
 
@@ -66,8 +66,14 @@ mirror.** After any schema migration or reindex, re-audit:
 SELECT COALESCE(ts.spcname,'pg_default(HDD)') AS loc, count(*)
 FROM pg_class c LEFT JOIN pg_tablespace ts ON c.reltablespace = ts.oid
 WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','i')
-GROUP BY 1;   -- expect: nvme | 17
+GROUP BY 1;   -- expect ONE row, and that row's loc = nvme
 ```
+
+The expected count is **not** a fixed 17 any more — migration 005 (members
+pages) added tables and indexes and took it to roughly two dozen, and every
+later migration moves it again. Audit the *shape*, not the number: one row,
+`nvme`, and nothing under `pg_default(HDD)`. The same check is step 2 of the
+members-pages rollout below.
 
 Two consequences: `pg_basebackup`/dump-restore must account for the tablespace, and
 the DB now depends on `/nvme/models` being mounted.
@@ -169,20 +175,52 @@ counts and network aggregates shown on profile pages.
 **Migration + rollout** (`web/db/migrations/005_members_pages.sql`, human-gated,
 not part of routine deploys):
 
-1. Apply `005_members_pages.sql` on totoro as `postgres` (tables in this DB are
+0. `sudo systemctl stop hansard-refresh.timer` FIRST. The daily refresh runs the
+   same mine-* stages this rollout backfills by hand; a timer firing mid-rollout
+   runs old code against a new schema (or the reverse) with nobody watching.
+1. `git pull --ff-only` on totoro **before** any backfill — the CLIs you are
+   about to run must be the ones this branch ships, not the previous checkout's.
+2. Apply `005_members_pages.sql` on totoro as `postgres` (tables in this DB are
    postgres-owned — see the 001 header): `sudo -n -u postgres psql -p 5433 -d
    hansard -f web/db/migrations/005_members_pages.sql`.
-2. Re-audit tablespaces (see "Storage" above) — expect every `public` relation
-   still on `nvme`.
-3. Backfill in order: `hansard rebuild-speakers && hansard mine-roles &&
+3. Re-audit tablespaces (see "Storage" above) — expect every `public` relation
+   still on `nvme` (audit the shape, not a fixed count).
+4. Backfill in order: `hansard rebuild-speakers && hansard mine-roles &&
    hansard mine-interjections && hansard fetch-portraits` — roles/interjections/
    portraits all read `speakers.speaker_key`, so they must follow
    rebuild-speakers, and must run once by hand before the scheduled refresh's
    non-fatal stages have anything to build on.
-4. Deploy the web app; smoke-test `/members`, `/members/<key>`, `?format=md`,
-   and confirm `/speakers` still redirects.
-5. Confirm the next `hansard-refresh.service` run is green end-to-end (mine-*
-   stages included).
+5. **Expect the first `fetch-portraits` to match zero photos.** Its
+   `_IMAGE_FIELD_CANDIDATES`/`_POV_URL_FIELD_CANDIDATES` are guesses — the
+   members-API response was never inspected live (see that module's docstring).
+   Dump one real row (`curl -s "<VIC_MEMBERS_API>" | jq '.hits[0]'` — the exact
+   URL is `web/db/scrape_electorates.VIC_MEMBERS_API`), put the real field names
+   at the front of those tuples, and re-run `hansard fetch-portraits`.
+6. Deploy the web app; smoke-test `/members`, `/members/<key>`, `?format=md`
+   (index and profile), and confirm `/speakers` still redirects.
+7. Smoke a **semantic-mode scoped `/ask` on a low-volume member** — the case
+   that breaks is the quiet backbencher, not the minister: note how many
+   passages retrieval actually returns and how long the answer takes. A scoped
+   ask that retrieves ~nothing should say so, not answer confidently from three
+   fragments.
+8. Run the two verification queries that catch systematic parse failures:
+   ```sql
+   -- dash-parse check: an electorate still holding role text means the
+   -- en/em-dash split in the roles pass missed a spelling of the dash.
+   SELECT name, electorate FROM speakers WHERE electorate ~ '[–—-]';
+
+   -- per-house interjection attribution: the Council names members as
+   -- "Hon. X", so a Council NULL-rate far above the Assembly's means
+   -- interjector_key resolution is failing systematically, not just on the
+   -- genuinely anonymous "Members interjecting" rows.
+   SELECT s.house,
+          count(*) FILTER (WHERE i.interjector_key IS NULL) AS unattributed,
+          count(*) AS total
+   FROM interjections i JOIN speeches s ON s.id = i.speech_id
+   GROUP BY 1;
+   ```
+9. `sudo systemctl start hansard-refresh.timer` again, then confirm the next
+   `hansard-refresh.service` run is green end-to-end (mine-* stages included).
 
 ### Bills, Sittings and the Ask cache
 
@@ -229,6 +267,11 @@ Rules that tests enforce — keep them:
   says "not in the corpus window", never an empty list).
 - No bill output claims passed/defeated — same rule as the bill pages.
 - MCP tools never leak tracebacks; errors are guidance text.
+- `/search`'s machine surface takes `speaker=` as an **exact canonical-key
+  match**, not a substring: the value is run through `hansard.names.canonical_key`
+  and compared to `speeches.speaker_key`, so "Allan" matches nothing and
+  "jacinta allan" matches. Resolve a name with `resolve_speaker` (or take the
+  `key:` field from `/members?format=md`) before filtering on it.
 - `aggregate` counts keyword matches only — semantic similarity has no match
   cutoff, so counting it would fabricate numbers.
 
