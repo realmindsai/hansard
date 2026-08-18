@@ -26,3 +26,18 @@ def test_multiple_and_curly_apostrophe():
 
 def test_no_interjections():
     assert extract_interjections("A quiet speech about roads.") == []
+
+
+def test_generic_capitalised_anon_forms_are_not_phantom_names():
+    assert extract_interjections("The Members interjected.") == [None]
+    assert extract_interjections("An Honourable Member interjected.") == [None]
+
+
+def test_presiding_officer_interjected_is_dropped():
+    assert extract_interjections("The SPEAKER interjected.") == []
+
+
+def test_particle_names():
+    assert extract_interjections("Gabrielle de Vietri interjected.") == [
+        "Gabrielle de Vietri"
+    ]
