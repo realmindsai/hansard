@@ -77,3 +77,32 @@ class TestPortraitTmpPath:
         # leftover temp file would be served as somebody's portrait.
         final = Path("/var/www/portraits/bev mcarthur.jpg")
         assert not portrait_tmp_path(final).name.endswith(".jpg")
+
+
+class TestFieldExtraction:
+    """Verified against a live members-API row (2026-08-18 rollout):
+    `image` is an object whose `src` is a relative path with a 120px crop,
+    and `url` is a relative profile path. Both must come back absolute."""
+
+    def test_image_object_with_relative_src(self):
+        from web.db.fetch_portraits import extract_image_url
+        row = {"image": {"src": "/4a2855/contentassets/abc/member-photo/1795.jpg"
+                                "?width=120&height=120&rmode=crop"}}
+        url = extract_image_url(row)
+        assert url.startswith("https://www.parliament.vic.gov.au/4a2855/")
+        assert "width=240&height=240" in url  # upsized for retina rendering
+
+    def test_absolute_flat_string_passes_through(self):
+        from web.db.fetch_portraits import extract_image_url
+        row = {"image": "https://example.org/x.jpg"}
+        assert extract_image_url(row) == "https://example.org/x.jpg"
+
+    def test_missing_image_is_none(self):
+        from web.db.fetch_portraits import extract_image_url
+        assert extract_image_url({"image": {"src": None}}) is None
+        assert extract_image_url({}) is None
+
+    def test_relative_pov_url_absolutised(self):
+        from web.db.fetch_portraits import extract_pov_url
+        assert (extract_pov_url({"url": "/members/aiv-puglielli/"})
+                == "https://www.parliament.vic.gov.au/members/aiv-puglielli/")

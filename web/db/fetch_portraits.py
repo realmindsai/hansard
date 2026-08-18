@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
+from urllib.parse import urljoin
 
 import httpx
 
@@ -34,12 +35,23 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_DEST = Path(__file__).resolve().parents[2] / "web" / "app" / "static" / "portraits"
 
-# Candidate keys for the member's photo URL, tried in order. See module
-# docstring — unverified against a live response.
+# Candidate keys for the member's photo URL, tried in order. Verified against
+# a live response 2026-08-18: the real field is `image`, an OBJECT whose `src`
+# is a site-relative path carrying a 120px crop query.
 _IMAGE_FIELD_CANDIDATES = ("image", "imageUrl", "photo", "photoUrl", "thumbnail", "thumbnailUrl")
 
 # Candidate keys for the member's own Parliament profile ("PoV") page URL.
+# Verified live 2026-08-18: `url`, site-relative (e.g. "/members/aiv-puglielli/").
 _POV_URL_FIELD_CANDIDATES = ("url", "pageUrl", "link", "profileUrl", "href")
+
+# Both fields come back site-relative; the API host is the site host.
+_SITE_BASE = "https://www.parliament.vic.gov.au"
+
+
+def _absolutise(url: str) -> str:
+    if url.startswith(("http://", "https://")):
+        return url
+    return urljoin(_SITE_BASE, url)
 
 _RECENT_SITTING_DAYS_SQL = "SELECT DISTINCT date FROM speeches ORDER BY date DESC LIMIT 6"
 
@@ -84,19 +96,29 @@ def portrait_tmp_path(dest_path: Path) -> Path:
 def _extract_first_present(row: dict, candidates: tuple[str, ...]) -> str | None:
     for field in candidates:
         value = row.get(field)
+        # The live API's `image` field is an object; its `src` holds the path.
+        if isinstance(value, dict):
+            value = value.get("src") or value.get("url")
         if isinstance(value, str) and value.strip():
             return value.strip()
     return None
 
 
 def extract_image_url(api_row: dict) -> str | None:
-    """Return the member's photo URL if the row has one, else None."""
-    return _extract_first_present(api_row, _IMAGE_FIELD_CANDIDATES)
+    """Return the member's photo URL if the row has one, else None (absolute)."""
+    url = _extract_first_present(api_row, _IMAGE_FIELD_CANDIDATES)
+    if url is None:
+        return None
+    # The API hands out a 120px crop; the profile renders 72px CSS pixels, so
+    # ask for 240 to stay sharp on 2x displays. Leave any other query alone.
+    url = url.replace("width=120&height=120", "width=240&height=240")
+    return _absolutise(url)
 
 
 def extract_pov_url(api_row: dict) -> str | None:
-    """Return the member's Parliament profile ("PoV") URL if present, else None."""
-    return _extract_first_present(api_row, _POV_URL_FIELD_CANDIDATES)
+    """Return the member's Parliament profile ("PoV") URL if present, else None (absolute)."""
+    url = _extract_first_present(api_row, _POV_URL_FIELD_CANDIDATES)
+    return _absolutise(url) if url else None
 
 
 def download_portrait(url: str, dest_path: Path, *, timeout: float = 30.0) -> bool:
