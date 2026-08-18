@@ -121,14 +121,26 @@ class TestMergeSpeakers:
 
 
 class TestSittingDayMetric:
-    """hansard-ws5: raw speech counts rank longevity, not contribution."""
+    """hansard-ws5: raw speech counts rank longevity, not contribution.
+
+    hansard-t4: the rate's denominator was originally "days this member spoke
+    on" (dishonest — a member can't beat their own attendance). It is now
+    "days the member's house sat" (``house_day_rows``); ``sitting_days`` keeps
+    its original meaning of days spoken. Each fixture below supplies
+    ``house_day_rows`` for exactly the days the house sat, so the numbers match
+    what the pre-rewrite tests asserted.
+    """
 
     def test_counts_distinct_sitting_days_and_computes_rate(self):
         rows = [row("Alice Member", "ALP", 10, "2024-01-01", "2024-01-03")]
         sittings = [("Alice Member", "2024-01-01"), ("Alice Member", "2024-01-02"),
                     ("Alice Member", "2024-01-03")]
-        speakers, _ = merge_speakers(rows, sitting_rows=sittings)
+        house_days = [("Legislative Assembly", "2024-01-01"),
+                      ("Legislative Assembly", "2024-01-02"),
+                      ("Legislative Assembly", "2024-01-03")]
+        speakers, _ = merge_speakers(rows, sitting_rows=sittings, house_day_rows=house_days)
         assert speakers[0]["sitting_days"] == 3
+        assert speakers[0]["house_sitting_days"] == 3
         assert speakers[0]["speeches_per_sitting_day"] == 3.33
 
     def test_sitting_days_merge_across_name_variants(self):
@@ -137,9 +149,12 @@ class TestSittingDayMetric:
             row("Michael O’Brien", "LIB", 2, "2024-01-02", "2024-01-02"),
         ]
         sittings = [("Michael O'Brien", "2024-01-01"), ("Michael O’Brien", "2024-01-02")]
-        speakers, _ = merge_speakers(rows, sitting_rows=sittings)
+        house_days = [("Legislative Assembly", "2024-01-01"),
+                      ("Legislative Assembly", "2024-01-02")]
+        speakers, _ = merge_speakers(rows, sitting_rows=sittings, house_day_rows=house_days)
         assert len(speakers) == 1
         assert speakers[0]["sitting_days"] == 2
+        assert speakers[0]["house_sitting_days"] == 2
         assert speakers[0]["speeches_per_sitting_day"] == 2.0
 
     def test_same_day_counted_once_across_variants(self):
@@ -148,14 +163,17 @@ class TestSittingDayMetric:
             row("Michael O’Brien", "LIB", 1, "2024-01-01", "2024-01-01"),
         ]
         sittings = [("Michael O'Brien", "2024-01-01"), ("Michael O’Brien", "2024-01-01")]
-        speakers, _ = merge_speakers(rows, sitting_rows=sittings)
+        house_days = [("Legislative Assembly", "2024-01-01")]
+        speakers, _ = merge_speakers(rows, sitting_rows=sittings, house_day_rows=house_days)
         assert speakers[0]["sitting_days"] == 1
+        assert speakers[0]["house_sitting_days"] == 1
         assert speakers[0]["speeches_per_sitting_day"] == 2.0
 
     def test_metric_is_none_when_no_sitting_data_supplied(self):
         rows = [row("Alice Member", "ALP", 10, "2024-01-01", "2024-01-03")]
         speakers, _ = merge_speakers(rows)
         assert speakers[0]["sitting_days"] is None
+        assert speakers[0]["house_sitting_days"] is None
         assert speakers[0]["speeches_per_sitting_day"] is None
 
     def test_longevity_does_not_beat_rate(self):
@@ -167,7 +185,11 @@ class TestSittingDayMetric:
         sittings = ([("Long Serving", f"2019-01-{d:02d}") for d in range(1, 29)] * 1
                     + [("Long Serving", f"2020-01-{d:02d}") for d in range(1, 29)]
                     + [("Prolific Newcomer", f"2025-01-{d:02d}") for d in range(1, 11)])
-        speakers, _ = merge_speakers(rows, sitting_rows=sittings)
+        # The house sat on exactly the days each member spoke on, so
+        # house_sitting_days reproduces the same denominators as the old
+        # sitting_days-based rate did, preserving this test's comparison.
+        house_days = [("Legislative Assembly", d) for _, d in sittings]
+        speakers, _ = merge_speakers(rows, sitting_rows=sittings, house_day_rows=house_days)
         by = {s["display_name"]: s for s in speakers}
         assert by["Prolific Newcomer"]["speeches_per_sitting_day"] > \
                by["Long Serving"]["speeches_per_sitting_day"]

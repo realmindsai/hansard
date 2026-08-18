@@ -193,13 +193,37 @@ WHERE source_method = 'api'
 GROUP BY 1, 2;
 """
 
+# Every day either chamber sat, regardless of who spoke — the denominator for
+# the honest per-sitting-day rate (hansard-t4). house is grouped in, not just
+# selected, so DISTINCT-by-construction (GROUP BY) rather than needing a
+# separate dedup pass in Python.
+_HOUSE_DAYS_SQL = """
+SELECT nullif(trim(coalesce(house, '')), '') AS house, date
+FROM speeches
+WHERE source_method = 'api' AND date IS NOT NULL AND date <> ''
+GROUP BY 1, 2;
+"""
+
+# Precomputed per-year speech counts (speaker_year_counts) — replaces the
+# per-request GROUP BY the homepage sparklines used to run. Grouped on raw
+# speaker here; folded onto the canonical key in Python below.
+_YEAR_COUNTS_SQL = """
+SELECT trim(speaker) AS speaker, left(date, 4)::int AS year, count(*) AS n
+FROM speeches
+WHERE source_method = 'api' AND speaker IS NOT NULL AND trim(speaker) <> ''
+  AND date IS NOT NULL AND date <> ''
+GROUP BY 1, 2;
+"""
+
 _INSERT_SPEAKER_SQL = """
 INSERT INTO speakers (name, display_name, party, electorate, houses,
                       first_seen, last_seen, speech_count,
-                      sitting_days, speeches_per_sitting_day)
+                      sitting_days, house_sitting_days, speeches_per_sitting_day,
+                      is_current, portrait, pov_url)
 VALUES (%(name)s, %(display_name)s, %(party)s, %(electorate)s, %(houses)s,
         %(first_seen)s, %(last_seen)s, %(speech_count)s,
-        %(sitting_days)s, %(speeches_per_sitting_day)s);
+        %(sitting_days)s, %(house_sitting_days)s, %(speeches_per_sitting_day)s,
+        %(is_current)s, %(portrait)s, %(pov_url)s);
 """
 
 _INSERT_PARTY_SQL = """
@@ -207,15 +231,25 @@ INSERT INTO speaker_parties (name, party, first_seen, last_seen, speech_count)
 VALUES (%(name)s, %(party)s, %(first_seen)s, %(last_seen)s, %(speech_count)s);
 """
 
+_INSERT_YEAR_COUNTS_SQL = """
+INSERT INTO speaker_year_counts (speaker_key, year, n)
+VALUES (%(speaker_key)s, %(year)s, %(n)s);
+"""
+
 
 def rebuild_speakers(conn) -> int:
     """Wipe and rebuild speakers + speaker_parties from speeches. Returns row count.
 
     Spelling variants of one member are merged onto a canonical key and the party
-    history is written to speaker_parties. Does NOT commit — the caller owns the
-    transaction boundary.
+    history is written to speaker_parties. Also rewrites speaker_year_counts.
+    Does NOT commit — the caller owns the transaction boundary.
+
+    speakers.is_current, .portrait, .pov_url are owned by a later pipeline stage
+    (fetch-portraits) and are not derived from speeches — the DELETE+reinsert
+    below would silently wipe them, so their current values are read before the
+    DELETE and merged back onto the matching re-inserted row by canonical name.
     """
-    from hansard.names import merge_speakers
+    from hansard.names import canonical_key, merge_speakers
 
     with conn.cursor() as cur:
         cur.execute(_SPEAKER_VARIANTS_SQL)
@@ -225,7 +259,27 @@ def rebuild_speakers(conn) -> int:
         cur.execute(_SITTING_DAYS_SQL)
         sitting_rows = cur.fetchall()
 
-        speakers, parties = merge_speakers(rows, sitting_rows=sitting_rows)
+        cur.execute(_HOUSE_DAYS_SQL)
+        house_day_rows = cur.fetchall()
+
+        speakers, parties = merge_speakers(
+            rows, sitting_rows=sitting_rows, house_day_rows=house_day_rows
+        )
+
+        cur.execute(_YEAR_COUNTS_SQL)
+        year_counts: dict[tuple[str, int], int] = {}
+        for speaker, year, n in cur.fetchall():
+            key = canonical_key(speaker)
+            if not key or year is None:
+                continue
+            year_counts[(key, year)] = year_counts.get((key, year), 0) + int(n or 0)
+
+        # Read before the DELETE — see docstring.
+        cur.execute("SELECT name, is_current, portrait, pov_url FROM speakers;")
+        preserved = {
+            name: (is_current, portrait, pov_url)
+            for name, is_current, portrait, pov_url in cur.fetchall()
+        }
 
         # DELETE, not TRUNCATE. TRUNCATE needs ACCESS EXCLUSIVE, so a single
         # concurrent reader — an ordinary search request holding a lock on
@@ -234,8 +288,15 @@ def rebuild_speakers(conn) -> int:
         # These tables are ~200 and ~200 rows; DELETE costs nothing here.
         cur.execute("DELETE FROM speakers;")
         cur.execute("DELETE FROM speaker_parties;")
+        cur.execute("DELETE FROM speaker_year_counts;")
         for s in speakers:
+            is_current, portrait, pov_url = preserved.get(s["name"], (None, False, None))
+            s["is_current"] = is_current
+            s["portrait"] = portrait
+            s["pov_url"] = pov_url
             cur.execute(_INSERT_SPEAKER_SQL, s)
         for p in parties:
             cur.execute(_INSERT_PARTY_SQL, p)
+        for (key, year), n in year_counts.items():
+            cur.execute(_INSERT_YEAR_COUNTS_SQL, {"speaker_key": key, "year": year, "n": n})
     return len(speakers)

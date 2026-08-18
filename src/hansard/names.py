@@ -17,6 +17,7 @@ and would get one of them wrong. The source already knows.
 """
 from __future__ import annotations
 
+import bisect
 import re
 import unicodedata
 
@@ -123,7 +124,7 @@ def _minmax(current, candidate, newest: bool):
     return max(current, candidate) if newest else min(current, candidate)
 
 
-def merge_speakers(rows, sitting_rows=None):
+def merge_speakers(rows, sitting_rows=None, house_day_rows=None):
     """Collapse raw per-(speaker, party) aggregates into canonical entities.
 
     ``rows`` are dicts with keys: speaker, party, n, first_seen, last_seen,
@@ -132,9 +133,15 @@ def merge_speakers(rows, sitting_rows=None):
 
     ``sitting_rows`` is an optional iterable of ``(raw_speaker, date)`` pairs used
     to count the distinct sitting days each member spoke on. Supplying it adds
-    ``sitting_days`` and ``speeches_per_sitting_day``; both are None without it.
-    The rate exists because raw speech totals rank longevity and speaking-heavy
-    offices rather than how active a member actually was.
+    ``sitting_days`` — this stays "days spoken", unchanged in meaning.
+
+    ``house_day_rows`` is an optional iterable of ``(house, date)`` pairs — every
+    day either chamber sat, regardless of who spoke. Supplying it adds
+    ``house_sitting_days``: the count of distinct days the member's house(s) sat
+    within the member's own first_seen..last_seen window. ``speeches_per_sitting_day``
+    is then ``speech_count / house_sitting_days`` — the honest denominator, since
+    a member can only be compared against the days their chamber actually sat, not
+    the days they personally spoke. Both are None without ``house_day_rows``.
 
     Returns ``(speakers, parties)``:
       * speakers — one row per person, with ``name`` as the canonical lookup key,
@@ -195,13 +202,32 @@ def merge_speakers(rows, sitting_rows=None):
             if key and day:
                 days.setdefault(key, set()).add(day)
 
+    # Every day either chamber sat, regardless of who spoke — the denominator
+    # for the honest per-sitting-day rate. Built once, before the speakers loop.
+    house_days: dict[str, list[str]] = {}
+    if house_day_rows is not None:
+        for house, day in house_day_rows:
+            if house and day:
+                house_days.setdefault(house, []).append(day)
+        for dates in house_days.values():
+            dates.sort()
+
     speakers = []
     for key in sorted(people):
         p = people[key]
         sitting_days = len(days[key]) if key in days else None
-        rate = None
-        if sitting_days:
-            rate = round(p["speech_count"] / sitting_days, 2)
+
+        hsd = None
+        if house_days and p["houses"] and p["first_seen"] and p["last_seen"]:
+            window: set[str] = set()
+            for h in p["houses"]:
+                dates = house_days.get(h, [])
+                lo = bisect.bisect_left(dates, p["first_seen"])
+                hi = bisect.bisect_right(dates, p["last_seen"])
+                window.update(dates[lo:hi])
+            hsd = len(window) or None
+        rate = round(p["speech_count"] / hsd, 2) if hsd else None
+
         speakers.append({
             "name": key,
             "display_name": pick_display_name(p["variants"]),
@@ -212,6 +238,7 @@ def merge_speakers(rows, sitting_rows=None):
             "last_seen": p["last_seen"],
             "speech_count": p["speech_count"],
             "sitting_days": sitting_days,
+            "house_sitting_days": hsd,
             "speeches_per_sitting_day": rate,
         })
 

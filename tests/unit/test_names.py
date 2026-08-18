@@ -9,7 +9,7 @@ are preserved verbatim from the record rather than reconstructed.
 """
 import pytest
 
-from hansard.names import canonical_key, canonical_party, pick_display_name
+from hansard.names import canonical_key, canonical_party, merge_speakers, pick_display_name
 
 
 class TestCanonicalKey:
@@ -96,3 +96,31 @@ class TestPickDisplayName:
 
     def test_empty_input(self):
         assert pick_display_name([]) is None
+
+
+class TestHouseSittingDayMetric:
+    def test_house_sitting_day_denominator(self):
+        rows = [{"speaker": "Quiet Member", "party": "ALP", "n": 4,
+                 "first_seen": "2023-01-01", "last_seen": "2023-03-01",
+                 "electorate": "X", "house": "Legislative Assembly"}]
+        sitting = [("Quiet Member", "2023-01-01"), ("Quiet Member", "2023-03-01")]
+        # Assembly sat 9 days in the window; the member spoke on 2 of them.
+        house_days = [("Legislative Assembly", f"2023-0{m}-0{d}")
+                      for m in (1, 2) for d in (1, 2, 3, 4)] + \
+                     [("Legislative Assembly", "2023-03-01"),
+                      ("Legislative Council", "2023-01-15")]
+        speakers, _ = merge_speakers(rows, sitting_rows=sitting,
+                                     house_day_rows=house_days)
+        s = speakers[0]
+        # Window 2023-01-01..2023-03-01 contains all 9 Assembly days; Council
+        # days don't count for an Assembly member.
+        assert s["house_sitting_days"] == 9
+        assert s["speeches_per_sitting_day"] == round(4 / 9, 2)  # < 1.0 now possible
+        assert s["sitting_days"] == 2  # unchanged meaning: days spoken
+
+    def test_rate_none_without_house_days(self):
+        rows = [{"speaker": "A B", "party": None, "n": 1, "first_seen": "2023-01-01",
+                 "last_seen": "2023-01-01", "electorate": None, "house": None}]
+        speakers, _ = merge_speakers(rows)
+        assert speakers[0]["house_sitting_days"] is None
+        assert speakers[0]["speeches_per_sitting_day"] is None

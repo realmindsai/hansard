@@ -112,3 +112,39 @@ def test_rebuild_speakers_aggregates_from_speeches(conn):
     assert sorted(houses) == ["Legislative Assembly", "Legislative Council"]
     # speeches.date is TEXT in the existing schema (per CLAUDE.md), so first_seen/last_seen come back as strings.
     assert fs == "2099-01-01" and ls == "2099-01-02"
+
+
+def test_rebuild_speakers_computes_house_sitting_days_and_year_counts(conn):
+    """hansard-t4: house_sitting_days and speaker_year_counts are rewritten."""
+    upsert_speech(conn, _ref(seq=20, uuid="u20", doc=1), _detail(), raw_html_path="a")
+    r2 = SpeechRef(
+        api_uuid="u21", api_doc_index=1, sequence_id=21,
+        house="Legislative Assembly", speaker_name="Test Member",
+        speaker_party="LIB", activity_type="Bills",
+        debate_title="OTHER", pdf_url="https://e/y.pdf",
+        sitting_date=date(2099, 1, 2),
+    )
+    upsert_speech(conn, r2, _detail(), raw_html_path="b")
+    rebuild_speakers(conn)
+    with conn.cursor() as cur:
+        cur.execute("SELECT house_sitting_days, speeches_per_sitting_day FROM speakers WHERE name = 'test member'")
+        hsd, rate = cur.fetchone()
+        cur.execute("SELECT n FROM speaker_year_counts WHERE speaker_key = 'test member' AND year = 2099")
+        year_row = cur.fetchone()
+    # Both chambers sat exactly on the two days the member spoke on.
+    assert hsd == 2
+    assert float(rate) == 1.0
+    assert year_row is not None and year_row[0] == 2
+
+
+def test_rebuild_speakers_preserves_is_current_across_rebuild(conn):
+    """is_current is owned by fetch-portraits (Task 7); DELETE+reinsert must not wipe it."""
+    upsert_speech(conn, _ref(seq=22, uuid="u22", doc=1), _detail(), raw_html_path="c")
+    rebuild_speakers(conn)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE speakers SET is_current = TRUE WHERE name = 'test member'")
+    rebuild_speakers(conn)
+    with conn.cursor() as cur:
+        cur.execute("SELECT is_current FROM speakers WHERE name = 'test member'")
+        (is_current,) = cur.fetchone()
+    assert is_current is True
