@@ -221,6 +221,14 @@ not part of routine deploys):
    ```
 9. `sudo systemctl start hansard-refresh.timer` again, then confirm the next
    `hansard-refresh.service` run is green end-to-end (mine-* stages included).
+   `hansard fetch-portraits` now exits non-zero when it skips (empty API
+   response, or zero matched members), so a frozen `is_current` shows up as a
+   Slack notify from the non-fatal stage instead of silently succeeding.
+
+**Test note:** `tests/web/test_fetch_portraits_db.py`'s `apply_pass` tests
+commit a whole-table `is_current` rewrite, so they skip unless
+`HANSARD_DESTRUCTIVE_DB_TESTS=1` is set. Point them at a scratch DB only —
+`tests/web`'s default DSN is production totoro `:5433`.
 
 ### Bills, Sittings and the Ask cache
 

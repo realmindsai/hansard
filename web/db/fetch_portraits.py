@@ -211,28 +211,80 @@ def set_is_current_fallback(conn) -> tuple[int, int]:
     return n_true, n_false
 
 
-def apply_pass(conn, hits: list[dict], dest: Path, *, download=download_portrait) -> dict:
-    """Re-derive is_current/portrait/pov_url for every speaker, atomically.
+def resolve_members(hits: list[dict], known_keys: set[str], dest: Path, *,
+                    download=download_portrait) -> list[dict]:
+    """Phase 1, held OUTSIDE any transaction: match rows and fetch photos.
 
-    ONE transaction, ONE commit at the end. The NULL-reset, the per-member
-    updates and the recency fallback are three halves of a single fact — "who
-    is current, as of this run" — so committing them separately means a crash
-    in the middle leaves the whole column NULL (i.e. every member reads as
-    "former") until the next successful run, plus a transient window where the
-    live site says the same thing. Any exception rolls the lot back and
-    re-raises, so the previous run's answer survives intact.
+    Returns one dict per matched member — {key, portrait, pov_url} — ready to
+    be written by phase 2. The photo downloads live here, and only here,
+    because each one costs up to `download_portrait`'s 30 s timeout and there
+    are ~200 of them: doing them inside the transaction would hold write locks
+    on every speakers row for up to an hour. This repo has been bitten by long
+    lock holders on `speakers` before (see web/app/db.py's rollback-before-
+    return comment, and store.py's DELETE-vs-TRUNCATE choice).
 
-    The photo downloads deliberately stay OUTSIDE that guarantee: they are
-    idempotent file writes (download_portrait skips a path that already
-    exists), so a half-finished set of files costs nothing and the next run
-    finishes it.
+    Nothing here touches the DB, so a failure mid-way leaves no state behind —
+    the files already written are idempotent and the next run reuses them.
+    """
+    resolved: list[dict] = []
+    for row in hits:
+        key = match_member(row, known_keys)
+        if key is None:
+            continue
+
+        image_url = extract_image_url(row)
+        pov_url = extract_pov_url(row)
+
+        portrait_ok = False
+        if image_url:
+            portrait_ok = download(image_url, portrait_path(dest, key))
+        else:
+            logger.info("no image field for matched member %r; skipping download", key)
+
+        resolved.append({"key": key, "portrait": portrait_ok,
+                         "pov_url": pov_url})
+    return resolved
+
+
+def write_pass(conn, resolved: list[dict], *, apply=apply_member) -> tuple[int, int, int]:
+    """Phase 2: the whole is_current answer in ONE short transaction.
+
+    The NULL-reset, the per-member updates and the recency fallback are three
+    halves of a single fact — "who is current, as of this run" — so committing
+    them separately means a crash in the middle leaves the whole column NULL
+    (every member reading as "former") until the next successful run, plus a
+    transient window where the live site says so. Any exception rolls the lot
+    back and re-raises, leaving the previous run's answer intact.
+
+    No network happens in here, so the write locks are held for milliseconds.
+
+    *apply* is injectable so a mid-transaction failure can be exercised.
+    Returns (n_reset, n_recent_true, n_marked_false).
+    """
+    try:
+        n_reset = reset_is_current(conn)
+        for member in resolved:
+            apply(conn, member["key"], portrait=member["portrait"],
+                  pov_url=member["pov_url"])
+        n_true, n_false = set_is_current_fallback(conn)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return n_reset, n_true, n_false
+
+
+def apply_pass(conn, hits: list[dict], dest: Path, *,
+               download=download_portrait, apply=apply_member) -> dict:
+    """Re-derive is_current/portrait/pov_url for every speaker.
+
+    Two phases: everything slow (matching, ~200 photo downloads) happens with
+    no transaction open, then one short transaction writes the result
+    atomically. See resolve_members and write_pass.
 
     Refuses to touch is_current at all when the API produced no usable members
     — see the two guards below. Returns a summary dict; `skipped` is set (and
     is_current is untouched) when a guard fired.
-
-    *download* is injectable so the atomicity path can be exercised without
-    the network; the default is the real downloader.
     """
     if not hits:
         logger.error(
@@ -243,67 +295,48 @@ def apply_pass(conn, hits: list[dict], dest: Path, *, download=download_portrait
         return {"skipped": "api returned no member rows", "matched": 0,
                 "downloaded": 0, "hits": 0}
 
-    try:
-        n_reset = reset_is_current(conn)
-        known_keys = fetch_known_keys(conn)
+    known_keys = fetch_known_keys(conn)
+    # That SELECT opened an implicit read transaction; end it before the
+    # downloads start, or the connection sits "idle in transaction" (holding
+    # its snapshot and pinning the vacuum horizon) for the length of the fetch.
+    conn.rollback()
 
-        matched = 0
-        downloaded = 0
-        for row in hits:
-            key = match_member(row, known_keys)
-            if key is None:
-                continue
-            matched += 1
+    resolved = resolve_members(hits, known_keys, dest, download=download)
+    downloaded = sum(1 for m in resolved if m["portrait"])
 
-            image_url = extract_image_url(row)
-            pov_url = extract_pov_url(row)
+    if not resolved:
+        # The API answered, but nothing in it lines up with a speaker we know.
+        # That is a payload-shape change (a renamed `title` field, a different
+        # endpoint) far more often than it is a Parliament with no members —
+        # and the recency fallback would happily mark everyone who has not
+        # spoken in the last 6 sitting days FALSE on the strength of it.
+        logger.error(
+            "members API returned %d rows but matched ZERO known speakers "
+            "— leaving is_current untouched. Check the response shape "
+            "against match_member()'s `title` field before re-running.",
+            len(hits))
+        return {"skipped": "api matched no known speakers", "matched": 0,
+                "downloaded": downloaded, "hits": len(hits)}
 
-            portrait_ok = False
-            if image_url:
-                path = portrait_path(dest, key)
-                portrait_ok = download(image_url, path)
-                if portrait_ok:
-                    downloaded += 1
-            else:
-                logger.info("no image field for matched member %r; skipping download", key)
+    n_reset, n_true, n_false = write_pass(conn, resolved, apply=apply)
 
-            apply_member(conn, key, portrait=portrait_ok, pov_url=pov_url)
-
-        if matched == 0:
-            # The API answered, but nothing in it lines up with a speaker we
-            # know. That is a payload-shape change (a renamed `title` field,
-            # a different endpoint) far more often than it is a Parliament
-            # with no members — and the recency fallback would happily mark
-            # everyone who has not spoken in the last 6 sitting days FALSE on
-            # the strength of it.
-            conn.rollback()
-            logger.error(
-                "members API returned %d rows but matched ZERO known speakers "
-                "— leaving is_current untouched. Check the response shape "
-                "against match_member()'s `title` field before re-running.",
-                len(hits))
-            return {"skipped": "api matched no known speakers", "matched": 0,
-                    "downloaded": downloaded, "hits": len(hits)}
-
-        n_true, n_false = set_is_current_fallback(conn)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-
-    return {"skipped": None, "matched": matched, "downloaded": downloaded,
+    return {"skipped": None, "matched": len(resolved), "downloaded": downloaded,
             "hits": len(hits), "reset": n_reset, "recent_true": n_true,
             "marked_false": n_false}
 
 
-def run(dest: Path | None = None, *, url: str = VIC_MEMBERS_API) -> None:
+def run(dest: Path | None = None, *, url: str = VIC_MEMBERS_API) -> dict:
     """Fetch current members, download portraits, and update speakers.
 
     Non-fatal on any single member's missing image field or download error —
     logs and continues, per the task brief's generate-summaries style. The
     only network calls are the members-API fetch and the per-member photo
-    download; neither runs during tests. All DB state lands in one
-    transaction (see apply_pass).
+    download; neither runs during tests. All DB state lands in one short
+    transaction after the downloads finish (see apply_pass).
+
+    Returns the summary dict; the caller is expected to treat a set `skipped`
+    as a failure, because a pass that touched nothing looks identical to a
+    successful one in the logs.
     """
     from web.app.db import get_conn
 
@@ -323,10 +356,11 @@ def run(dest: Path | None = None, *, url: str = VIC_MEMBERS_API) -> None:
         print(f"SKIPPED: {summary['skipped']} "
               f"({summary['hits']} API rows, {summary['matched']} matched). "
               "is_current left exactly as the previous run set it.")
-        return
+        return summary
 
     print(f"Matched {summary['matched']}/{summary['hits']} API members; "
           f"downloaded {summary['downloaded']} portraits")
     print(f"is_current reset: {summary['reset']} rows cleared before re-deriving")
     print(f"is_current fallback: {summary['recent_true']} recent-sitting TRUE, "
           f"{summary['marked_false']} FALSE")
+    return summary

@@ -218,3 +218,62 @@ can explain the drop.
 Counts after this pass: `tests/unit` **246 passed**; `tests/web` 21 failed /
 **187 passed** / 16 skipped / 3 errors — failing set still byte-identical to
 `baseline_failures.txt`; `tests/extract` 35 passed / 15 skipped.
+
+## Addendum 3 — round 3 (NB1–NB3)
+
+### NB1 — the atomic pass held write locks across every download (FIXED)
+Making the pass atomic put `reset_is_current` (write locks on ALL speakers
+rows) at the front of a transaction that then stayed open across ~200 photo
+downloads at up to 30 s each — an hour of held locks, worst case, on the table
+this repo has already been burned by long lock holders on.
+
+Split into two phases:
+- `resolve_members(hits, known_keys, dest, *, download)` — phase 1, no
+  transaction open. Matching plus every download, returning a resolved list of
+  `{key, portrait, pov_url}`. Nothing here touches the DB, so a failure
+  mid-way leaves no state behind and the already-written files are reused.
+  `apply_pass` explicitly `rollback()`s after reading `known_keys` so the
+  connection is not left "idle in transaction" across the fetch.
+- `write_pass(conn, resolved, *, apply)` — phase 2, one short transaction:
+  reset → apply the resolved list → fallback → single commit, rollback and
+  re-raise on any failure. No network inside, so locks are held for
+  milliseconds.
+
+Test injection moved accordingly: the mid-pass failure is now injected into
+`apply_member` (inside phase 2), because a failing *download* no longer proves
+anything about DB atomicity once downloads are outside the transaction. Added
+`test_downloads_happen_with_no_transaction_open`, which asserts the
+connection's `transaction_status` is IDLE at download time. Both were
+confirmed to fail against the pre-split shape.
+
+### NB2 — destructive tests could have run against production (FIXED)
+`tests/web`'s default DSN is production totoro `:5433`, and the `apply_pass`
+tests commit a whole-table `is_current` rewrite — inert today only because
+prod lacks the 005 columns, i.e. a corruption trap armed by the migration.
+The `committed_members` fixture now calls `pytest.skip` unless
+`HANSARD_DESTRUCTIVE_DB_TESTS=1`, with a message naming the variable and the
+reason. Module docstring updated with the full invocation; CLAUDE.md's members
+section carries a one-line test note.
+
+Verified both ways: with the var, 7 passed; without it, 2 passed / 4 skipped
+(the rollback-only tests still run).
+
+### NB3 — a skipped pass exited 0 (FIXED)
+`run()` now returns its summary and `fetch-portraits` raises
+`click.ClickException` when `skipped` is set. The refresh script's stage is
+already non-fatal, so this surfaces as a `notify_failure` Slack alert and the
+night's run continues — instead of a permanently broken members API freezing
+`is_current` for months in silence, which is the same failure mode that let
+the corpus go 4.5 months stale.
+
+Test: `tests/unit/test_cli_fetch_portraits_exit.py` — skipped summary exits
+non-zero and says so; successful summary exits 0. It substitutes our own
+`run()` (not a service) because the real one calls the members API and opens
+Postgres, and the test is only about the exit code.
+
+Counts after round 3: `tests/unit` **248 passed**; `tests/web` (without the
+destructive var) 21 failed / **183 passed** / 21 skipped / 3 errors — failing
+set still byte-identical to `baseline_failures.txt`; with
+`HANSARD_DESTRUCTIVE_DB_TESTS=1`, `tests/web/test_fetch_portraits_db.py` is
+7 passed; `tests/extract` 35 passed / 15 skipped. `scripts/refresh_corpus.sh`
+still untouched (`bash -n` clean).

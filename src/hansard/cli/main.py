@@ -257,7 +257,15 @@ def fetch_portraits_cmd(dest):
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
     from web.db.fetch_portraits import run
-    run(dest=dest)
+    summary = run(dest=dest)
+    if summary and summary.get("skipped"):
+        # Exit non-zero so the refresh script's notify_failure fires. The
+        # stage is already non-fatal there, so this surfaces as a Slack alert
+        # without killing the night's run — the alternative is a permanently
+        # broken members API silently freezing is_current for months.
+        raise click.ClickException(
+            f"fetch-portraits skipped: {summary['skipped']} — is_current left "
+            "untouched; check the members API response shape")
 
 
 @cli.command("mine-interjections")
