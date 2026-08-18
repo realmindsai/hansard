@@ -107,3 +107,44 @@ class TestBucketEviction:
                                       now=t + 1.0)
         assert not rate_limit.allow_burst("k", capacity=10, refill_per_sec=2,
                                           now=t + 1.0)
+
+
+class TestLastSeenEviction:
+    """`_last` (the /ask min-interval limiter) has the same unbounded shape
+    `_buckets` had: one entry per client IP, kept for the process's lifetime.
+    It is a defaultdict, so even a REJECTED request mints an entry."""
+
+    def setup_method(self):
+        rate_limit._last.clear()
+
+    def test_idle_entries_are_evicted_on_insert(self):
+        t = 1000.0
+        assert rate_limit.allow("stale", 5.0, now=t)
+        assert "stale" in rate_limit._last
+        # the sweep drops entries idle more than 10x the interval
+        assert rate_limit.allow("fresh", 5.0, now=t + 51.0)
+        assert "stale" not in rate_limit._last
+        assert "fresh" in rate_limit._last
+
+    def test_recent_entries_survive_the_sweep(self):
+        t = 1000.0
+        rate_limit.allow("busy", 5.0, now=t)
+        rate_limit.allow("other", 5.0, now=t + 1.0)
+        assert "busy" in rate_limit._last
+
+    def test_eviction_does_not_weaken_the_limit(self):
+        """Behaviour-preserving: an evicted client was already past its
+        interval and would have been allowed anyway. A client still inside
+        its interval must never be evicted and let straight through."""
+        t = 1000.0
+        assert rate_limit.allow("k", 5.0, now=t)
+        assert not rate_limit.allow("k", 5.0, now=t + 1.0)
+        assert "k" in rate_limit._last
+        assert rate_limit.allow("k", 5.0, now=t + 6.0)
+
+    def test_rejected_requests_do_not_leak_entries_forever(self):
+        t = 1000.0
+        for i in range(50):
+            rate_limit.allow(f"ip{i}", 5.0, now=t)
+        rate_limit.allow("later", 5.0, now=t + 100.0)
+        assert len(rate_limit._last) == 1

@@ -3,8 +3,28 @@ from collections import defaultdict
 
 _last: dict[str, float] = defaultdict(float)
 
-def allow(ip: str, interval: float) -> bool:
-    now = time.time()
+# Same unbounded shape the token buckets below had: one entry per client IP,
+# never reclaimed — and because this is a defaultdict, even a REJECTED request
+# mints an entry. Sweeping on insert is behaviour-preserving here too: an entry
+# idle this long is already well past its interval, so the client would have
+# been allowed whether the entry survived or not.
+_LAST_IDLE_MULTIPLE = 10.0
+
+
+def _evict_stale_last(now: float, interval: float) -> None:
+    if interval <= 0:
+        return
+    idle_max = _LAST_IDLE_MULTIPLE * interval
+    for k, last in list(_last.items()):
+        if now - last > idle_max:
+            del _last[k]
+
+
+def allow(ip: str, interval: float, now: float | None = None) -> bool:
+    """True if *ip* may make a request now. *now* is injectable for tests,
+    matching allow_burst below."""
+    now = time.time() if now is None else now
+    _evict_stale_last(now, interval)
     if now - _last[ip] < interval:
         return False
     _last[ip] = now

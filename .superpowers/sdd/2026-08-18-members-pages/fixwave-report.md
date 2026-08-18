@@ -128,12 +128,33 @@ the failing set is byte-identical to the baseline (the local scratch DB on
   filter bar would render no party chips at all, where before it fell back to
   `speakers.party`. `rebuild-speakers` writes both, and the rollout runs it
   first, so this is a "don't skip step 4" hazard rather than a live bug.
-- **`rate_limit.allow()`'s `_last` defaultdict is still unbounded.** It is
-  keyed per IP for `/ask` and was outside this brief's scope; it has the same
-  leak shape as `_buckets` and should get the same sweep.
 - **`fetch_portraits` field guesses remain unverified** against a live members
   API response — that is now step 5 of the rollout rather than a silent
   assumption, but the first run genuinely is expected to download nothing.
 - The `format=md` filter line always reports `sort=…` (there is always an
   effective sort). Informative rather than noisy, but worth knowing it is not
   evidence the user passed `sort`.
+
+## Addendum — FIX 2c: `rate_limit._last` sweep (DONE)
+
+Closing the residual from the concerns list above. `allow()` — the
+min-interval limiter behind `/ask` — kept one `_last` entry per client IP for
+the process's lifetime, the identical leak `_buckets` had, made slightly worse
+by `_last` being a `defaultdict`: even a *rejected* request minted an entry.
+
+`_evict_stale_last()` now runs on every `allow()` call, dropping keys idle more
+than `_LAST_IDLE_MULTIPLE (10) × interval`. Behaviour-preserving for the same
+reason the bucket sweep is: an entry idle that long is already well past its
+interval, so the client would have been allowed whether the entry survived or
+not. `allow()` also gained an optional injectable `now`, matching
+`allow_burst`; the single caller (`routers/rag.py`) passes two positional args
+and is unaffected.
+
+Tests: `TestLastSeenEviction` in `tests/unit/test_rate_limit.py` — idle entries
+evicted on insert, recent entries survive, eviction never weakens the limit
+(a client still inside its interval is not evicted and stays rejected), and 50
+rejected-request entries collapse to 1 after a quiet period.
+
+Counts after this addendum: `tests/unit` **246 passed** (was 242);
+`tests/web` unchanged at 21 failed / 180 passed / 3 errors, still byte-identical
+to the baseline failing set.
