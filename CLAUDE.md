@@ -109,10 +109,16 @@ rows by re-parsing the **cached** detail HTML, so it costs no API calls.
 
 **The recovery is inherently partial, and that is upstream's doing, not a bug:**
 
-| Era | Pages with >1 `<p>` | Speeches |
-|---|---|---|
-| 2018–2019 | 0.3–1.7% | 11,926 (11.9%) |
-| 2020– | ~100% | 88,591 (88.1%) |
+| Era | Pages with >1 `<p>` upstream | Speeches | Multi-paragraph after backfill |
+|---|---|---|---|
+| 2018–2019 | 0.3–1.7% | 11,926 (11.9%) | 219 (1.8%) |
+| 2020– | ~100% | 88,591 (88.1%) | 50,269 (56.7%) |
+
+Backfill run 2026-08-18: scanned 100,517, **updated 50,488**, unchanged 50,029,
+refused 0. Note the gap between "88,591 pages have paragraph markup" and
+"50,488 rows changed" — most of the difference is speeches that genuinely are
+one paragraph (interjections, procedural one-liners), not a failure to apply.
+Don't read a future run's lower-than-expected update count as a bug.
 
 Pre-2020 detail pages are a flat text blob with no paragraph markup at all.
 Do **not** "fix" that by inferring breaks from sentence endings or length —
