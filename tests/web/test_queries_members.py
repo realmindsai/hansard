@@ -64,53 +64,71 @@ _OTHER_TEXT = (
 def member_fixture(pg_conn):
     """Insert fixture speeches for 'Ann Sterling' + 'Bob Halloway' and run the
     Task 4-6 rebuilds (rebuild_speakers/rebuild_roles/rebuild_interjections)
-    against them, then yield the connection for the test to query."""
+    against them, then yield the connection for the test to query.
+
+    `pg_conn` is SESSION-scoped and shared by every other module in
+    tests/web/, so a setup failure here must not leave it in an aborted
+    ("current transaction is aborted") state for whatever test runs next —
+    that would cascade into unrelated failures for the rest of the session.
+    Setup therefore rolls back and re-raises on any exception; the post-yield
+    cleanup runs in `finally` so it still fires even if the test body itself
+    raises.
+    """
     conn = pg_conn
 
-    upsert_speech(conn, _ref(200, "u200", "Ann Sterling", "LIB", "Bills",
-                              "FIRST DEBATE", date(2099, 1, 1)),
-                  _detail(_FIRST_TEXT), raw_html_path="a")
-    upsert_speech(conn, _ref(201, "u201", "Ann Sterling", "LIB",
-                              "Members statements", "SECOND DEBATE",
-                              date(2099, 2, 15)),
-                  _detail(_LONG_TEXT), raw_html_path="b")
-    upsert_speech(conn, _ref(202, "u202", "Ann Sterling", "LIB", "Petitions",
-                              "THIRD DEBATE", date(2099, 3, 20)),
-                  _detail(_LAST_TEXT), raw_html_path="c")
-    upsert_speech(conn, _ref(203, "u203", "Bob Halloway", "LAB", "Bills",
-                              "FOURTH DEBATE", date(2099, 1, 5)),
-                  _detail(_OTHER_TEXT, electorate="Otherville"),
-                  raw_html_path="d")
+    try:
+        upsert_speech(conn, _ref(200, "u200", "Ann Sterling", "LIB", "Bills",
+                                  "FIRST DEBATE", date(2099, 1, 1)),
+                      _detail(_FIRST_TEXT), raw_html_path="a")
+        upsert_speech(conn, _ref(201, "u201", "Ann Sterling", "LIB",
+                                  "Members statements", "SECOND DEBATE",
+                                  date(2099, 2, 15)),
+                      _detail(_LONG_TEXT), raw_html_path="b")
+        upsert_speech(conn, _ref(202, "u202", "Ann Sterling", "LIB", "Petitions",
+                                  "THIRD DEBATE", date(2099, 3, 20)),
+                      _detail(_LAST_TEXT), raw_html_path="c")
+        upsert_speech(conn, _ref(203, "u203", "Bob Halloway", "LAB", "Bills",
+                                  "FOURTH DEBATE", date(2099, 1, 5)),
+                      _detail(_OTHER_TEXT, electorate="Otherville"),
+                      raw_html_path="d")
 
-    rebuild_speakers(conn)
-    # rebuild_roles/rebuild_interjections read speeches.speaker_key, which is
-    # only populated by the canonical_key sweep the `rebuild-speakers` CLI
-    # command runs before calling store.rebuild_speakers — reproduce that
-    # step here, same as tests/extract/test_store.py does.
-    with conn.cursor() as cur:
-        cur.execute("""
-            UPDATE speeches SET speaker_key = 'ann sterling'
-            WHERE date >= '2099-01-01' AND speaker = 'Ann Sterling'
-        """)
-        cur.execute("""
-            UPDATE speeches SET speaker_key = 'bob halloway'
-            WHERE date >= '2099-01-01' AND speaker = 'Bob Halloway'
-        """)
-    rebuild_roles(conn)
-    rebuild_interjections(conn)
+        rebuild_speakers(conn)
+        # rebuild_roles/rebuild_interjections read speeches.speaker_key, which
+        # is only populated by the canonical_key sweep the `rebuild-speakers`
+        # CLI command runs before calling store.rebuild_speakers — reproduce
+        # that step here, same as tests/extract/test_store.py does.
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE speeches SET speaker_key = 'ann sterling'
+                WHERE date >= '2099-01-01' AND speaker = 'Ann Sterling'
+            """)
+            cur.execute("""
+                UPDATE speeches SET speaker_key = 'bob halloway'
+                WHERE date >= '2099-01-01' AND speaker = 'Bob Halloway'
+            """)
+        rebuild_roles(conn)
+        rebuild_interjections(conn)
+    except Exception:
+        # A partial setup failure (e.g. migration 005 not applied) leaves the
+        # shared session connection mid-transaction. Roll back so the NEXT
+        # test to use pg_conn gets a clean transaction, not a cascading
+        # "current transaction is aborted" error, then propagate the failure.
+        conn.rollback()
+        raise
 
-    yield conn
-
-    conn.rollback()
-    # Defensive cleanup for any rows that snuck through a stray commit.
-    with conn.cursor() as cur:
-        cur.execute("DELETE FROM speeches WHERE date >= '2099-01-01'")
-        cur.execute("DELETE FROM speakers WHERE name IN ('ann sterling', 'bob halloway')")
-        cur.execute("DELETE FROM speaker_parties WHERE name IN ('ann sterling', 'bob halloway')")
-        cur.execute("DELETE FROM speaker_year_counts WHERE speaker_key IN ('ann sterling', 'bob halloway')")
-        cur.execute("DELETE FROM speaker_roles WHERE speaker_key IN ('ann sterling', 'bob halloway')")
-        cur.execute("DELETE FROM interjections WHERE target_key IN ('ann sterling', 'bob halloway')")
-    conn.commit()
+    try:
+        yield conn
+    finally:
+        conn.rollback()
+        # Defensive cleanup for any rows that snuck through a stray commit.
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM speeches WHERE date >= '2099-01-01'")
+            cur.execute("DELETE FROM speakers WHERE name IN ('ann sterling', 'bob halloway')")
+            cur.execute("DELETE FROM speaker_parties WHERE name IN ('ann sterling', 'bob halloway')")
+            cur.execute("DELETE FROM speaker_year_counts WHERE speaker_key IN ('ann sterling', 'bob halloway')")
+            cur.execute("DELETE FROM speaker_roles WHERE speaker_key IN ('ann sterling', 'bob halloway')")
+            cur.execute("DELETE FROM interjections WHERE target_key IN ('ann sterling', 'bob halloway')")
+        conn.commit()
 
 
 class TestSpeakerProfileIdentity:
