@@ -84,8 +84,13 @@
         {% if speech.text|length > 1000 %}
           {{ pull_quote(speech.text) }}
         {% endif %}
+        {# One <p> per source paragraph (hansard-klo). Rows extracted before the
+           backfill have no breaks and come back as a single paragraph, so this
+           degrades to exactly the previous rendering. #}
         <div x-show="open">
-          <p class="vh-speaker-turn__text">{{ speech.text }}</p>
+          {% for para in speech.text | paragraphs %}
+          <p class="vh-speaker-turn__text">{{ para }}</p>
+          {% endfor %}
         </div>
         {% if speech.text|length > 500 %}
         <div x-show="!open">

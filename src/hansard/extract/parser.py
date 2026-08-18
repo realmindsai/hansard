@@ -20,6 +20,18 @@ _SPEAKER_PREFIX_RE = re.compile(
 )
 
 
+def _collapse_inline_ws(text: str) -> str:
+    """Collapse whitespace WITHIN one paragraph, including newlines.
+
+    Line wrapping and indentation inside a <p> are the source HTML's layout,
+    not the speaker's structure, so they collapse to single spaces. Paragraph
+    separation is applied by the caller, which is the only place that knows
+    where a real break is. Never infer a break from punctuation: this is a
+    verbatim record and an invented paragraph is a fidelity bug.
+    """
+    return re.sub(r"\s+", " ", text.replace("\xa0", " ")).strip()
+
+
 def _clean_member(text: str) -> tuple[str, str]:
     """Split '<name>\\xa0\\xa0(PARTY)' into (name, party). Trim NBSP and whitespace."""
     if not text:
@@ -157,10 +169,17 @@ def parse_detail_page(html: str) -> SpeechDetail:
             noisy.decompose()
         ps = node.css("p")
         if ps:
-            body_text = " ".join(p.text(separator=" ") for p in ps)
+            # Join on a blank line, not a space (hansard-klo). Each <p> is a real
+            # paragraph the member spoke as one; joining them with " " and then
+            # collapsing \s+ is what produced a corpus of 100,517 speeches with
+            # zero newlines in it, the longest 322,876 characters unbroken.
+            # Spacer <p> elements are dropped rather than emitted as blank gaps.
+            paragraphs = [_collapse_inline_ws(p.text(separator=" ")) for p in ps]
+            body_text = "\n\n".join(p for p in paragraphs if p)
         else:
-            body_text = node.text(separator=" ")
-    body_text = re.sub(r"\s+", " ", body_text).strip()
+            body_text = _collapse_inline_ws(node.text(separator=" "))
+    else:
+        body_text = _collapse_inline_ws(body_text)
 
     # Strip the upstream "Search terms:" banner if it survived <script> stripping.
     # The label is a bare text node sibling of the highlight script (not inside

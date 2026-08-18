@@ -13,6 +13,7 @@ Environment:
 
 import json
 import os
+import re
 import time
 
 import click
@@ -33,6 +34,13 @@ COMMIT_EVERY = 10  # batches
 
 
 def chunk_text(text: str, enc) -> list[str]:
+    # Collapse whitespace before tokenising (hansard-klo). speeches.text now
+    # carries the paragraph structure the source had, but chunking is
+    # token-based: letting "\n\n" reach the encoder would shift every boundary
+    # and invalidate all ~156k stored embeddings for a change that only affects
+    # display. Retrieval is unharmed — chunks.tsv is generated from chunk_text
+    # and to_tsvector ignores whitespace either way.
+    text = re.sub(r"\s+", " ", text).strip()
     tokens = enc.encode(text)
     chunks, start = [], 0
     while start < len(tokens):

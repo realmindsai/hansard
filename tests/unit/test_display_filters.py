@@ -190,3 +190,49 @@ class TestAssetVersion:
     def test_missing_file_does_not_crash_the_page(self, tmp_path):
         from web.app.assets import asset_version
         assert asset_version(tmp_path / "nope.css")
+
+
+# --- paragraph rendering (hansard-klo) --------------------------------------
+
+class TestParagraphs:
+    """Split restored speech text for rendering, without inventing structure.
+
+    The corpus is being backfilled with the paragraph breaks the source HTML
+    always had. This filter turns them into markup. Its one hard rule: it
+    splits only where a break exists. Guessing breaks from sentence endings
+    would fabricate structure in a verbatim record.
+    """
+
+    def test_splits_on_blank_lines(self):
+        from web.app.display import paragraphs
+        assert paragraphs("One.\n\nTwo.\n\nThree.") == ["One.", "Two.", "Three."]
+
+    def test_single_paragraph_stays_whole(self):
+        from web.app.display import paragraphs
+        text = "One sentence. Then another. And a third."
+        assert paragraphs(text) == [text]
+
+    def test_never_splits_on_sentence_boundaries(self):
+        """The bug this guards: reflowing a verbatim record into invented paras."""
+        from web.app.display import paragraphs
+        assert len(paragraphs("A. B. C. D. E. F.")) == 1
+
+    def test_no_text_is_added_or_lost(self):
+        from web.app.display import paragraphs
+        text = "First para here.\n\nSecond para here.\n\nThird."
+        assert "".join("".join(p.split()) for p in paragraphs(text)) == \
+            "".join(text.split())
+
+    def test_runs_of_blank_lines_do_not_create_empty_paragraphs(self):
+        from web.app.display import paragraphs
+        assert paragraphs("One.\n\n\n\nTwo.") == ["One.", "Two."]
+
+    def test_empty_and_none_yield_nothing(self):
+        from web.app.display import paragraphs
+        assert paragraphs("") == []
+        assert paragraphs(None) == []
+
+    def test_legacy_unbroken_text_yields_one_paragraph(self):
+        """Pre-backfill rows have no newlines; they must still render."""
+        from web.app.display import paragraphs
+        assert paragraphs("A very long unbroken speech " * 50) != []

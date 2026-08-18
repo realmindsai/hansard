@@ -43,11 +43,13 @@ templates.env.filters["mark_terms"] = _mark_terms
 templates.env.filters["safe_snippet"] = _safe_snippet
 
 # Display helpers (see web/app/display.py for why these are render-time only).
-from .display import human_date, sentence_case_title, is_procedural, pick_quote  # noqa: E402
+from .display import (human_date, sentence_case_title, is_procedural,  # noqa: E402
+                      paragraphs, pick_quote)
 
 templates.env.filters["human_date"] = human_date
 templates.env.filters["bill_title"] = sentence_case_title
 templates.env.filters["thousands"] = _thousands
+templates.env.filters["paragraphs"] = paragraphs
 templates.env.tests["procedural"] = is_procedural
 templates.env.globals["pick_quote"] = pick_quote
 
@@ -83,3 +85,4 @@ from .assets import css_version, js_version  # noqa: E402
 
 templates.env.globals["css_v"] = css_version()
 templates.env.globals["copy_js_v"] = js_version("copy.js")
+templates.env.globals["shortcuts_js_v"] = js_version("shortcuts.js")

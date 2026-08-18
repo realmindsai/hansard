@@ -99,6 +99,33 @@ Run `hansard rebuild-speakers` after any extraction — it recomputes `speaker_k
 and rewrites `speakers` + `speaker_parties`. Spec:
 `web/db/migrations/003_speaker_identity.sql`.
 
+### Speech paragraphs: the upstream format changed in 2020
+
+`speeches.text` originally held zero newlines across all 100,517 rows — the
+longest speech a single 322,876-character slab. The cause was `parser.py`
+joining the source's real `<p>` elements with `" "` and then collapsing `\s+`.
+Fixed (hansard-klo); `scripts/backfill_paragraphs.py` replays it over stored
+rows by re-parsing the **cached** detail HTML, so it costs no API calls.
+
+**The recovery is inherently partial, and that is upstream's doing, not a bug:**
+
+| Era | Pages with >1 `<p>` | Speeches |
+|---|---|---|
+| 2018–2019 | 0.3–1.7% | 11,926 (11.9%) |
+| 2020– | ~100% | 88,591 (88.1%) |
+
+Pre-2020 detail pages are a flat text blob with no paragraph markup at all.
+Do **not** "fix" that by inferring breaks from sentence endings or length —
+this is a verbatim record and invented paragraphing is a fidelity bug. The
+backfill refuses any row where the re-parse changes more than whitespace
+(`is_whitespace_only_change`); keep that gate.
+
+**Embeddings are deliberately unaffected.** `web/db/embed.chunk_text` collapses
+whitespace before tokenising, so restoring paragraphs does not shift chunk
+boundaries or invalidate the ~156k stored vectors. `chunks.tsv` is a generated
+column and `to_tsvector` ignores whitespace, so keyword search is untouched
+either way. The cost, accepted: search *snippets* stay single-paragraph.
+
 **Provenance columns:** `pdf_url` is the official Parliament PDF and resolves (verified
 HTTP 200). `external_url` is a search-session-scoped `isysquery/<uuid>` link and is
 **dead — 404 on every row**; never build a citation on it. `fetched_at` is populated

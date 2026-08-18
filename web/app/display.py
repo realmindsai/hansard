@@ -172,6 +172,26 @@ def strip_speech_preamble(text: str | None) -> str:
     return _SPEECH_PREAMBLE.sub("", text, count=1).strip()
 
 
+_PARA_BREAK = re.compile(r"\n\s*\n")
+
+
+def paragraphs(text: str | None) -> list[str]:
+    """Split a speech body into paragraphs for rendering (hansard-klo).
+
+    Splits ONLY on blank lines — the breaks the source HTML's <p> elements
+    carried and the extract now preserves. It never infers a break from
+    sentence endings or length: this is a verbatim parliamentary record, and
+    invented structure would misrepresent how something was said.
+
+    Rows extracted before the backfill have no newlines at all and come back as
+    a single paragraph, which is exactly the old rendering — so this is safe to
+    deploy ahead of the backfill completing.
+    """
+    if not text:
+        return []
+    return [p for p in (part.strip() for part in _PARA_BREAK.split(text)) if p]
+
+
 def pick_quote(candidates) -> str:
     """Return the first substantive passage from ``candidates``, else the first non-empty."""
     items = [c for c in (candidates or []) if c and str(c).strip()]
