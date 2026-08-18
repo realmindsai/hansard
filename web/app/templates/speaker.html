@@ -1,83 +1,270 @@
 {% extends "base.html" %}
-{% block title %}{{ speaker.display_name or speaker.name }} — Victorian Hansard{% endblock %}
+{% block title %}{{ profile.display_name or profile.name }} — Victorian Hansard{% endblock %}
 {% block content %}
+{#
+  Member profile for /members/<key> (2026-08-18 members-pages, Task 11).
+  /speaker/<key> now 301s here.
+
+  Everything on this page comes from queries.speaker_profile() and
+  queries.list_speeches(). Two things the route it replaced got wrong:
+    * the chamber was the most common speeches.page_header — the running head of
+      the printed PAGE, not the member's house — so a Council member printed
+      under an Assembly head was labelled Assembly. Chips now come from
+      speakers.houses (both chips when a member sat in both).
+    * debate_count was COUNT(DISTINCT (filename, section_header)), and filename
+      is per-SPEECH, so every contribution counted as its own debate. It is now
+      COUNT(DISTINCT (date, section_header)), computed in speaker_profile.
+
+  display_name is rendered verbatim — never `| title`, which turns the record's
+  "Bev McArthur" into "Bev Mcarthur".
+#}
+{% set display = profile.display_name or profile.name %}
+{% set words = display.split() %}
+{% set initials = ((words[0][0] ~ words[-1][0]) | upper) if words else '?' %}
 <div class="vh-container" style="padding-top:28px">
 
-  <div style="font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-bottom:12px">
+  <div style="font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-bottom:14px">
     <a href="/" class="vh-link">Home</a> <span style="color:var(--vh-rule)">›</span>
-    <a href="/speakers" class="vh-link">Members</a> <span style="color:var(--vh-rule)">›</span>
-    {{ speaker.display_name or speaker.name }}
+    <a href="/members" class="vh-link">Members</a> <span style="color:var(--vh-rule)">›</span>
+    {{ display }}
   </div>
 
-  <div style="display:flex;gap:14px;align-items:center;margin-bottom:6px">
-    {% if speaker.party %}
-    <span class="vh-party vh-party--{{ speaker.party }}">{{ speaker.party }}</span>
-    {% endif %}
-    <span class="vh-chip vh-chip--{{ chamber }}">
-      {% if chamber == 'council' %}Legislative Council{% else %}Legislative Assembly{% endif %}
-    </span>
-  </div>
-  <h1 class="vh-display" style="margin:0 0 4px">{{ speaker.display_name or speaker.name }}</h1>
-  {% if speaker.electorate %}
-  <div class="vh-meta" style="margin-bottom:6px">{{ speaker.electorate }}</div>
-  {% endif %}
-  <div style="display:flex;justify-content:flex-end;padding-bottom:6px">
-    {% with url = "/speaker/" ~ (speaker.name | urlencode) ~ "?format=md",
-            label = "Copy this member's speeches" %}
-      {% include "partials/copy_button.html" %}
-    {% endwith %}
-  </div>
-
-  <div class="vh-speaker-stats">
-    <span>{{ debate_count }} debates</span>
-    <span style="color:var(--vh-rule)">·</span>
-    <span>{{ speaker.speech_count }} speeches</span>
-    <span style="color:var(--vh-rule)">·</span>
-    <span class="vh-mono">{{ speaker.first_seen }} – {{ speaker.last_seen }}</span>
-  </div>
-
-  <hr class="vh-rule" style="margin:24px 0">
-
-  {% set ns = namespace(current_date='') %}
-  {% for speech in speeches %}
-    {% if speech.date != ns.current_date %}
-      {% set ns.current_date = speech.date %}
-      <div class="vh-speech-group">
-        <div class="vh-speech-group__heading">
-          <span class="vh-eyebrow" style="color:var(--vh-ink)">{{ speech.date }}</span>
-          {% if speech.section_header and speech.filename %}
-          {% set safe_section = speech.section_header | replace('/', '|') | urlencode %}
-          <a href="/debate/{{ speech.filename|urlencode }}/{{ safe_section }}" class="vh-link vh-meta">
-            {{ speech.section_header[:80] }} →
-          </a>
-          {% endif %}
-        </div>
-      </div>
-    {% endif %}
-    <div class="vh-speech-turn">
-      {% if speech.section_header %}
-        {% if loop.first or speech.section_header != speeches[loop.index0 - 1].section_header %}
-        <div class="vh-meta" style="margin-bottom:4px">{{ speech.section_header }}</div>
-        {% endif %}
+  {# ---- 1. Header ---- #}
+  <div style="display:flex;gap:18px;align-items:flex-start">
+    <div style="flex:0 0 auto">
+      {% if profile.portrait %}
+      <img src="/static/portraits/{{ profile.name | urlencode }}.jpg" width="72" height="72"
+           style="border-radius:50%;object-fit:cover" alt="{{ display }}">
+      {% else %}
+      <svg class="vh-monogram" width="72" height="72" viewBox="0 0 28 28" role="img"
+           aria-label="{{ display }}">
+        <circle class="vh-party--{{ profile.party or 'unknown' }}" cx="14" cy="14" r="14"></circle>
+        <text x="14" y="15" text-anchor="middle" dominant-baseline="middle">{{ initials }}</text>
+      </svg>
       {% endif %}
-      <p class="vh-speech-turn__text">{{ speech.text[:500] }}{% if speech.text|length > 500 %}…{% endif %}</p>
-      <div style="display:flex;gap:12px;align-items:center;margin-top:6px;font-family:var(--vh-sans);font-size:11px;color:var(--vh-mute)">
-        {% if speech.page_no %}<span class="vh-mono">p.{{ speech.page_no }}</span>{% endif %}
-        {% if speech.filename and speech.section_header %}
-        {% set safe_section = speech.section_header | replace('/', '|') | urlencode %}
-        <a href="/debate/{{ speech.filename|urlencode }}/{{ safe_section }}" class="vh-link" style="margin-left:auto">Full debate →</a>
+    </div>
+    <div style="flex:1 1 auto;min-width:0">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+        {% for p in profile.parties %}
+        <span class="vh-party vh-party--{{ p.party }}">{{ p.party }}</span>
+        <span class="vh-mono" style="font-size:11px;color:var(--vh-mute)">{{ (p.first_seen or '?')[:4] }}–{{ (p.last_seen or '?')[:4] }}</span>
+        {% if not loop.last %}<span style="color:var(--vh-rule)">→</span>{% endif %}
+        {% else %}
+        {% if profile.party %}<span class="vh-party vh-party--{{ profile.party }}">{{ profile.party }}</span>{% endif %}
+        {% endfor %}
+        {# Chamber comes from speakers.houses. Both chips when a member sat in
+           both houses — a Council member who later won a lower-house seat is a
+           real case, and one chip would erase half their record. #}
+        {% for house in profile.houses or [] %}
+        <span class="vh-chip vh-chip--{{ 'council' if 'council' in house|lower else 'assembly' }}">{{ house }}</span>
+        {% endfor %}
+        <span class="vh-chip">{{ 'Current member' if profile.is_current else 'Former member' }}</span>
+      </div>
+
+      <h1 class="vh-display" style="margin:0 0 4px">{{ display }}</h1>
+
+      {% if profile.electorate %}
+      <div class="vh-meta" style="margin-bottom:4px">{{ profile.electorate }}</div>
+      {% endif %}
+
+      {% if profile.roles %}
+      <div class="vh-meta" style="margin-bottom:4px">
+        {% for r in profile.roles %}{{ r.role }} ({{ (r.first_seen or '?')[:4] }}–{{ (r.last_seen or '?')[:4] }}){% if not loop.last %} · {% endif %}{% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="vh-speaker-stats">
+        <span>{{ profile.debate_count }} debates</span>
+        <span style="color:var(--vh-rule)">·</span>
+        <span>{{ profile.speech_count }} speeches</span>
+        {% if profile.speeches_per_sitting_day %}
+        <span style="color:var(--vh-rule)">·</span>
+        <span>{{ '%.1f' | format(profile.speeches_per_sitting_day) }} per sitting day</span>
         {% endif %}
+        <span style="color:var(--vh-rule)">·</span>
+        <span class="vh-mono">{{ profile.first_seen }} – {{ profile.last_seen }}</span>
+      </div>
+
+      {% if record_begins_at_window %}
+      <div class="vh-meta" style="margin-top:6px;font-style:italic">
+        record begins at the corpus window — earlier service not shown
+      </div>
+      {% endif %}
+
+      <div style="margin-top:10px;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+        <a class="vh-link" style="font-family:var(--vh-sans);font-size:12px"
+           href="{{ profile.pov_url or 'https://www.parliament.vic.gov.au/members?search=' ~ (display | urlencode) }}">
+          View on Parliament of Victoria →
+        </a>
+        {% with url = "/members/" ~ (profile.name | urlencode) ~ "?format=md",
+                label = "Copy this member's speeches" %}
+          {% include "partials/copy_button.html" %}
+        {% endwith %}
       </div>
     </div>
-  {% else %}
-  <p class="vh-meta">No speeches recorded.</p>
-  {% endfor %}
+  </div>
 
-  {% if speeches|length == 50 %}
-  <div style="text-align:center;margin-top:32px">
-    <a href="?page={{ page + 1 }}" class="vh-btn vh-btn--ghost">Load more</a>
+  {# ---- 2. Activity over time ---- #}
+  {% if profile.monthly %}
+  {% set max_n = profile.monthly | map(attribute='n') | max %}
+  {% set step = 6 %}
+  <div style="margin-top:24px">
+    <div class="vh-eyebrow" style="color:var(--vh-ink)">Activity by month</div>
+    {% set pts = [] %}
+    {% for m in profile.monthly %}
+      {% set x = loop.index0 * step %}
+      {% set y = 40 - (m.n / max_n * 36) | int %}
+      {% set _ = pts.append(x ~ ',' ~ y) %}
+    {% endfor %}
+    <svg width="{{ profile.monthly | length * step }}" height="40" style="margin-top:6px;max-width:100%"
+         role="img" aria-label="speeches per month, {{ profile.monthly[0].bucket }} to {{ profile.monthly[-1].bucket }}">
+      <polyline points="{{ pts | join(' ') }}" fill="none"
+                stroke="var(--vh-council)" stroke-width="1.5"/>
+    </svg>
+    <div class="vh-meta vh-mono" style="font-size:11px">
+      {{ profile.monthly[0].bucket }} – {{ profile.monthly[-1].bucket }} · peak {{ max_n }} in a month
+    </div>
   </div>
   {% endif %}
+
+  {# ---- 3. Speaks most on ---- #}
+  {% if profile.top_sections %}
+  <hr class="vh-rule" style="margin:24px 0 16px">
+  <div class="vh-eyebrow" style="color:var(--vh-ink)">Speaks most on</div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+    {% for t in profile.top_sections %}
+      {% if t.section_header %}
+      {# Bill sections link to the bill page; the "is this a bill" test and the
+         slug both come from web/app/bills.py so the regex lives in one place. #}
+      <a class="vh-chip vh-chip--active" style="text-decoration:none"
+         href="{% if is_bill_title(t.section_header) %}/bills/{{ bill_slug(t.section_header) }}{% else %}/search?q={{ t.section_header | urlencode }}&mode=exact{% endif %}">
+        {{ t.section_header[:70] }} <span style="color:var(--vh-mute)">{{ t.n }}</span>
+      </a>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# ---- 4. Notable speeches ---- #}
+  {% set notable = profile.notable or {} %}
+  {% if notable.first or notable.last or notable.longest or notable.most_interjected %}
+  <hr class="vh-rule" style="margin:24px 0 16px">
+  <div class="vh-eyebrow" style="color:var(--vh-ink)">Notable contributions</div>
+  <div class="vh-notable-grid" style="margin-top:10px">
+    {% for label, n in [('First speech', notable.first), ('Latest speech', notable.last),
+                        ('Longest speech', notable.longest),
+                        ('Most interjected', notable.most_interjected)] %}
+      {% if n %}
+      <div class="vh-card vh-notable">
+        <div class="vh-eyebrow">{{ label }}</div>
+        {# A debate is (date, section_header): the /debate route recovers the
+           sitting date from the first path segment, so the date goes there —
+           speaker_profile returns no per-speech filename, and filename would
+           name a single contribution anyway. #}
+        {% set safe_section = (n.section_header or '') | replace('/', '|') | urlencode %}
+        <a class="vh-link" href="/debate/{{ n.date | urlencode }}/{{ safe_section }}">
+          {{ (n.section_header or 'Untitled')[:64] }} →
+        </a>
+        <div class="vh-meta vh-mono" style="font-size:11px">
+          {{ n.date }}{% if n.n_interjections %} · {{ n.n_interjections }} interjections{% endif %}
+        </div>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# ---- 5. Interactions ---- #}
+  {% set inter = profile.interactions or {} %}
+  {% if inter.gives or inter.receives %}
+  <hr class="vh-rule" style="margin:24px 0 16px">
+  <div class="vh-eyebrow" style="color:var(--vh-ink)">Interactions</div>
+  <div class="vh-interaction-cols" style="margin-top:10px">
+    {% for heading, rows in [('Interjects on', inter.gives), ('Interjected by', inter.receives)] %}
+    <div>
+      <div class="vh-h3" style="margin:0 0 6px">{{ heading }}</div>
+      {% for row in rows or [] %}
+      {% set other = row.display_name or row.other_key %}
+      {% set ow = other.split() %}
+      <div style="display:flex;gap:8px;align-items:center;padding:4px 0">
+        <svg class="vh-monogram" width="20" height="20" viewBox="0 0 28 28" role="img"
+             aria-label="{{ other }}">
+          <circle class="vh-party--{{ row.party or 'unknown' }}" cx="14" cy="14" r="14"></circle>
+          <text x="14" y="15" text-anchor="middle" dominant-baseline="middle">{{ ((ow[0][0] ~ ow[-1][0]) | upper) if ow else '?' }}</text>
+        </svg>
+        <a class="vh-link" href="/members/{{ row.other_key | urlencode }}">{{ other }}</a>
+        <span class="vh-mono" style="font-size:11px;color:var(--vh-mute);margin-left:auto">{{ row.n }}</span>
+      </div>
+      {% else %}
+      <div class="vh-meta">None recorded.</div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="vh-meta" style="margin-top:8px;font-style:italic">
+    Named interjections recorded in Hansard — anonymous interjections aren’t attributable, so these are lower bounds.
+  </p>
+  {% endif %}
+
+  {# ---- 6. Scoped Ask ---- #}
+  <hr class="vh-rule" style="margin:24px 0 16px">
+  <form action="/ask" method="get" class="vh-card"
+        style="display:flex;gap:10px;align-items:center;padding:12px">
+    <input type="hidden" name="speaker" value="{{ profile.name }}">
+    <input type="search" name="q" required
+           placeholder="What has {{ display }} said about…"
+           style="flex:1 1 auto;padding:8px 12px;border:1px solid var(--vh-rule);border-radius:4px;font-family:var(--vh-serif);font-size:15px;background:var(--vh-card);outline:none">
+    <button type="submit" class="vh-btn vh-btn--primary">Ask</button>
+  </form>
+
+  {# ---- 7. Speech list + filters ---- #}
+  <hr class="vh-rule" style="margin:24px 0 12px">
+  <div class="vh-eyebrow" style="color:var(--vh-ink)">Everything on the record</div>
+  <div id="member-speech-filters"
+       style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0"
+       hx-get="/members/{{ profile.name | urlencode }}"
+       hx-trigger="change"
+       hx-target="#member-speeches" hx-swap="innerHTML"
+       hx-include="#member-speech-filters">
+    <label class="vh-filter-chip" style="border:0;padding-left:0">
+      <span style="color:var(--vh-mute)">Type</span>
+      <select name="activity_type"
+              style="font-family:var(--vh-sans);font-size:12px;padding:4px 6px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card)">
+        <option value="" {% if not activity_type %}selected{% endif %}>All</option>
+        {% for a in profile.activity %}
+        {% if a.activity_type %}
+        <option value="{{ a.activity_type }}" {% if activity_type == a.activity_type %}selected{% endif %}>{{ a.activity_type }} ({{ a.n }})</option>
+        {% endif %}
+        {% endfor %}
+      </select>
+    </label>
+    <label class="vh-filter-chip" style="border:0;padding-left:0">
+      <span style="color:var(--vh-mute)">Debate</span>
+      <select name="section"
+              style="font-family:var(--vh-sans);font-size:12px;padding:4px 6px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card);max-width:280px">
+        <option value="" {% if not section %}selected{% endif %}>All</option>
+        {% for t in profile.top_sections %}
+        {% if t.section_header %}
+        <option value="{{ t.section_header }}" {% if section == t.section_header %}selected{% endif %}>{{ t.section_header[:60] }} ({{ t.n }})</option>
+        {% endif %}
+        {% endfor %}
+      </select>
+    </label>
+    <label class="vh-filter-chip" style="border:0;padding-left:0">
+      <span style="color:var(--vh-mute)">From</span>
+      <input type="date" name="date_from" value="{{ date_from }}"
+             style="font-family:var(--vh-mono);font-size:12px;padding:3px 6px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card)">
+    </label>
+    <label class="vh-filter-chip" style="border:0;padding-left:0">
+      <span style="color:var(--vh-mute)">To</span>
+      <input type="date" name="date_to" value="{{ date_to }}"
+             style="font-family:var(--vh-mono);font-size:12px;padding:3px 6px;border:1px solid var(--vh-rule);border-radius:4px;background:var(--vh-card)">
+    </label>
+  </div>
+
+  <div id="member-speeches">
+    {% include "partials/member_speeches.html" %}
+  </div>
 
 </div>
 {% endblock %}

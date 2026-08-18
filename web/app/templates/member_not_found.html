@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Member not found — Victorian Hansard{% endblock %}
+{% block content %}
+{#
+  404 for /members/<key> (2026-08-18 members-pages, Task 11). The route this
+  replaced raised a bare HTTPException, so a mistyped or differently-spelled
+  name produced a blank error page. resolve_speaker already knows which members
+  the typed name could have meant, so they are offered as links — and when it
+  knows of none, the page says the name is not in the corpus WINDOW rather than
+  claiming the person never sat (the Steve Bracks rule: absence here is not
+  evidence of absence from the Parliament).
+#}
+<div class="vh-container" style="padding-top:28px">
+  <div style="font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-bottom:14px">
+    <a href="/" class="vh-link">Home</a> <span style="color:var(--vh-rule)">›</span>
+    <a href="/members" class="vh-link">Members</a>
+  </div>
+
+  <h1 class="vh-display" style="margin:0 0 6px">No member matched “{{ name }}”</h1>
+  <p class="vh-meta">{{ coverage_sentence() }}</p>
+
+  {% if suggestions %}
+  <hr class="vh-rule" style="margin:20px 0 12px">
+  <div class="vh-eyebrow" style="color:var(--vh-ink)">Did you mean</div>
+  <div style="margin-top:10px">
+    {% for s in suggestions %}
+    <div style="padding:5px 0;display:flex;gap:10px;align-items:baseline">
+      <a class="vh-link" href="/members/{{ s.name | urlencode }}">{{ s.display_name or s.name }}</a>
+      {% if s.party %}<span class="vh-party vh-party--{{ s.party }}">{{ s.party }}</span>{% endif %}
+      {% if s.electorate %}<span class="vh-meta">{{ s.electorate }}</span>{% endif %}
+      <span class="vh-mono" style="font-size:11px;color:var(--vh-mute)">{{ s.speech_count }} speeches</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="vh-body" style="margin-top:14px">
+    Nothing in the searchable window matches that name. A member who served
+    before the window opens will not appear here — that is a limit of the
+    index, not a statement about their service.
+  </p>
+  <p><a class="vh-link" href="/members">Browse every member on the record →</a></p>
+  {% endif %}
+</div>
+{% endblock %}

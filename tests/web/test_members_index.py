@@ -193,11 +193,11 @@ class TestStatusFilter:
 
 
 class TestRowLinks:
-    def test_member_row_links_to_the_working_speaker_route(self, client, filter_fixture):
-        """/members/<key> has no route yet (Task 11's job) — row links must
-        keep pointing at the working /speaker/<key> profile route or every
-        member link on this page (and the homepage) 404s."""
+    def test_member_row_links_to_the_canonical_member_route(self, client, filter_fixture):
+        """Task 11 landed /members/<key> and turned /speaker/<key> into a 301,
+        so row links point straight at the canonical URL rather than bouncing
+        every member link on this page (and the homepage) through a redirect."""
         r = client.get("/members?party=ALP")
         assert r.status_code == 200
-        assert 'href="/speaker/zzfixfilt-alp-cur-assembly"' in r.text
-        assert 'href="/members/zzfixfilt-alp-cur-assembly"' not in r.text
+        assert 'href="/members/zzfixfilt-alp-cur-assembly"' in r.text
+        assert 'href="/speaker/zzfixfilt-alp-cur-assembly"' not in r.text

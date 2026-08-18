@@ -174,7 +174,7 @@
           {% if sp.speaker_key %}
           <a class="vh-link" href="?member={{ sp.speaker_key | urlencode }}{% if chamber %}&chamber={{ chamber | urlencode }}{% endif %}">{{ sp.name }}</a>
           <a class="vh-meta" style="font-size:11px;margin-left:6px"
-             href="/speaker/{{ sp.speaker_key | urlencode }}"
+             href="/members/{{ sp.speaker_key | urlencode }}"
              title="Everything {{ sp.name }} has said, across the whole corpus">whole record →</a>
           {% else %}{{ sp.name }}{% endif %}
         </td>

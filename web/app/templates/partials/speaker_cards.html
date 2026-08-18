@@ -55,7 +55,7 @@
       </svg>
       {% endif %}
     </td>
-    <td><a class="vh-link" href="/speaker/{{ s.name | urlencode }}">{{ s.display_name or s.name }}</a></td>
+    <td><a class="vh-link" href="/members/{{ s.name | urlencode }}">{{ s.display_name or s.name }}</a></td>
     <td>
       {% for p in s.parties %}<span class="vh-party vh-party--{{ p }}">{{ p }}</span>{% if not loop.last %} → {% endif %}{% endfor %}
     </td>

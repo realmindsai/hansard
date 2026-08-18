@@ -1,0 +1,66 @@
+{#
+  The member profile's speech list (2026-08-18 members-pages, Task 11).
+
+  Split out of speaker.html so an htmx filter swap replaces only the list — the
+  header, sparkline, notable cards and interaction columns are expensive to
+  render and never change when the filter does. /members/<key> returns this
+  fragment for HX-Request and the whole page otherwise, the same dual-render
+  contract as the /members index (a route that returned the fragment to
+  everyone is what left "Members" on an unstyled table, hansard-419).
+
+  Speech text is not repeated here: list_speeches returns ids + summaries, and
+  the debate link is the way to the verbatim record.
+#}
+<div class="vh-pagination" id="member-speech-count">
+  <span>{{ total }} speech{{ '' if total == 1 else 'es' }}</span>
+  {% if pages > 1 %}
+  <span style="color:var(--vh-rule)">·</span>
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% endif %}
+  {% if page > 1 %}
+  <a class="vh-link" href="/members/{{ member_key | urlencode }}?{{ base_qs }}{{ '&' if base_qs }}page={{ page - 1 }}"
+     hx-get="/members/{{ member_key | urlencode }}?page={{ page - 1 }}"
+     hx-target="#member-speeches" hx-swap="innerHTML"
+     hx-include="#member-speech-filters">‹ prev</a>
+  {% else %}
+  <span style="color:var(--vh-mute)">‹ prev</span>
+  {% endif %}
+  {% if page < pages %}
+  <a class="vh-link" href="/members/{{ member_key | urlencode }}?{{ base_qs }}{{ '&' if base_qs }}page={{ page + 1 }}"
+     hx-get="/members/{{ member_key | urlencode }}?page={{ page + 1 }}"
+     hx-target="#member-speeches" hx-swap="innerHTML"
+     hx-include="#member-speech-filters">next ›</a>
+  {% else %}
+  <span style="color:var(--vh-mute)">next ›</span>
+  {% endif %}
+</div>
+
+{% set ns = namespace(current_date='') %}
+{% for s in speeches %}
+  {% if s.date != ns.current_date %}
+    {% set ns.current_date = s.date %}
+  <div class="vh-speech-group">
+    <div class="vh-speech-group__heading">
+      <span class="vh-eyebrow" style="color:var(--vh-ink)">{{ s.date }}</span>
+    </div>
+  </div>
+  {% endif %}
+  <div class="vh-speech-turn">
+    <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap">
+      {# A debate is (date, section_header); the /debate route recovers the
+         sitting date from the first path segment. #}
+      {% set safe_section = (s.section_header or '') | replace('/', '|') | urlencode %}
+      {% if s.section_header %}
+      <a class="vh-link" href="/debate/{{ s.date | urlencode }}/{{ safe_section }}">{{ s.section_header[:90] }} →</a>
+      {% endif %}
+      {% if s.activity_type %}
+      <span class="vh-meta" style="font-size:11px">{{ s.activity_type }}</span>
+      {% endif %}
+    </div>
+    {% if s.summary %}
+    <p class="vh-speech-turn__text" style="margin-top:4px">{{ s.summary }}</p>
+    {% endif %}
+  </div>
+{% else %}
+<p class="vh-meta">No speeches match these filters.</p>
+{% endfor %}

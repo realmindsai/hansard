@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import decimal as _decimal
+from urllib.parse import quote
 
 from .display import human_date, strip_speech_preamble
 
@@ -254,8 +255,11 @@ def format_speaker(stats: dict, profile: dict) -> str:
     scope = (f"member profile, {profile.get('speech_count', 0)} speeches "
              f"{human_date(profile.get('first_seen'))} – "
              f"{human_date(profile.get('last_seen'))}")
+    # The key is percent-encoded: canonical keys contain spaces ("bev mcarthur"),
+    # and an unencoded space makes the Source line an unfollowable URL for the
+    # agents this envelope exists for.
     head = envelope(stats, f"member: {name}", scope,
-                    source_url=f"{SITE}/speaker/{profile.get('name', '')}")
+                    source_url=f"{SITE}/members/{quote(profile.get('name') or '')}")
     lines = [""]
     ident = " · ".join(x for x in (
         profile.get("party"), profile.get("electorate"),
@@ -270,6 +274,13 @@ def format_speaker(stats: dict, profile: dict) -> str:
             lines.append(f"- {p['party']}: {human_date(p.get('first_seen'))} – "
                          f"{human_date(p.get('last_seen'))} "
                          f"({p.get('speech_count')} speeches)")
+    roles = profile.get("roles") or []
+    if roles:
+        lines.append("\n## Roles")
+        for r in roles:
+            lines.append(f"- {r['role']}: {human_date(r.get('first_seen'))} – "
+                         f"{human_date(r.get('last_seen'))} "
+                         f"({r.get('speech_count')} speeches)")
     activity = profile.get("activity") or []
     if activity:
         lines.append("\n## Activity by type")
@@ -280,6 +291,24 @@ def format_speaker(stats: dict, profile: dict) -> str:
         lines.append("\n## Most-active debates/sections")
         for t in tops:
             lines.append(f"- {t['section_header']}: {t['n']} contributions")
+    interactions = profile.get("interactions") or {}
+    gives, receives = interactions.get("gives") or [], interactions.get("receives") or []
+    if gives or receives:
+        # Lower bounds, not counts: Hansard records an interjection's author
+        # only when the Chair or the speaker names them, so anonymous
+        # interjections are unattributable and absent from these totals.
+        lines.append("\n## Interactions")
+        lines.append("Named interjections only — anonymous interjections aren't "
+                     "attributable, so these are lower bounds.")
+        for heading, rows in (("Interjects on", gives),
+                              ("Interjected by", receives)):
+            if not rows:
+                continue
+            lines.append(f"\n{heading}:")
+            for row in rows:
+                who = row.get("display_name") or row.get("other_key")
+                party = f" ({row['party']})" if row.get("party") else ""
+                lines.append(f"- {who}{party}: {row.get('n')}")
     recent = profile.get("recent") or []
     if recent:
         lines.append("\n## Recent speeches")

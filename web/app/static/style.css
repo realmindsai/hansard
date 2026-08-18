@@ -970,3 +970,20 @@ body {
 .vh-more summary:focus-visible { outline: 2px solid var(--vh-council); outline-offset: 3px; }
 .vh-more__body { padding-top: 12px; max-width: 66ch; }
 .vh-more__body p { font-size: 13px; line-height: 1.65; color: var(--vh-ink-2); margin: 0 0 10px; }
+/* -------- Member profile (2026-08-18 members-pages, Task 11) --------
+   The notable-contribution cards and the two interaction columns. Both use
+   auto-fit grids rather than fixed columns so a member with one recorded
+   interjection direction, or three notable speeches instead of four, does not
+   leave a hole in the row. */
+.vh-notable-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+.vh-notable { padding: 10px 12px; }
+.vh-notable .vh-eyebrow { margin-bottom: 4px; }
+.vh-interaction-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px 28px;
+}

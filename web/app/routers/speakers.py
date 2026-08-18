@@ -1,13 +1,12 @@
 import time
 from datetime import date, timedelta
 from typing import List
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from fastapi import APIRouter, Request, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
 from ..db import get_conn
 from ..templates_config import templates
 from ..constants import ERAS
-from hansard.names import canonical_key
 from ..feed import build_debate_cards
 import psycopg2.extras
 
@@ -342,16 +341,37 @@ def speakers_redirect(request: Request):
     return RedirectResponse(f"/members{'?' + qs if qs else ''}", status_code=301)
 
 
-@router.get("/speaker/{name}", response_class=HTMLResponse)
-def speaker_profile(request: Request, name: str, page: int = Query(default=1),
-                    format: str = Query(default="")):
+# The profile speech list pages 50 at a time; the header above it is rendered
+# once and left alone by the htmx filter swaps (partials/member_speeches.html).
+PROFILE_PAGE_SIZE = 50
+
+
+@router.get("/members/{name}", response_class=HTMLResponse)
+def member_profile(request: Request, name: str,
+                   page: int = Query(default=1, ge=1),
+                   activity_type: str = Query(default=""),
+                   section: str = Query(default=""),
+                   date_from: str = Query(default=""),
+                   date_to: str = Query(default=""),
+                   format: str = Query(default="")):
+    """One member: identity, roles, activity, topics, notable, interactions.
+
+    Everything on this page comes from queries.speaker_profile() and
+    queries.list_speeches(). The route it replaced ran its own SQL, including a
+    "most common page_header" query used to label the chamber — page_header is
+    the running head of the printed PAGE, so a Council member whose contribution
+    was printed under an Assembly head was labelled Assembly. The chamber now
+    comes from speakers.houses, which the extraction pipeline derives from
+    speeches.house.
+    """
+    from .. import queries
+
     if format in ("md", "json"):
         from fastapi.responses import JSONResponse, PlainTextResponse
         from .. import aiformat
         from ..corpus import corpus_stats
-        from ..queries import speaker_profile as fetch_profile
         with get_conn() as conn:
-            profile = fetch_profile(conn, name)
+            profile = queries.speaker_profile(conn, name)
         stats = corpus_stats()
         if profile is None:
             note = aiformat.out_of_coverage_note(stats, name)
@@ -370,46 +390,77 @@ def speaker_profile(request: Request, name: str, page: int = Query(default=1),
         return PlainTextResponse(aiformat.format_speaker(stats, profile),
                                  media_type="text/markdown; charset=utf-8")
 
-    page_size = 50
-    offset = (page - 1) * page_size
+    from ..bills import bill_slug, is_bill_title
+    from ..corpus import corpus_stats
+
     with get_conn() as conn:
-        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            key = canonical_key(name)
-            cur.execute("SELECT * FROM speakers WHERE name = %s", [key])
-            speaker = cur.fetchone()
-            if not speaker:
-                from fastapi import HTTPException
-                raise HTTPException(404, "Speaker not found")
-            cur.execute("""
-                SELECT id, text, date, section_header, filename, page_no
-                FROM speeches WHERE speaker_key = %s
-                ORDER BY date DESC NULLS LAST, sequence_id
-                LIMIT %s OFFSET %s
-            """, [key, page_size, offset])
-            speeches = [dict(r) for r in cur.fetchall()]
+        profile = queries.speaker_profile(conn, name)
+        if profile is None:
+            # Not a bare 404: resolve_speaker knows which members the typed
+            # name could have meant, and "not in the corpus window" is a
+            # first-class answer rather than an empty page.
+            suggestions = queries.resolve_speaker(conn, name)["candidates"]
+            return templates.TemplateResponse(
+                request, "member_not_found.html",
+                context={"name": name, "suggestions": suggestions,
+                         "compact_header": True, "active_nav": "members"},
+                status_code=404)
+        speeches, total = queries.list_speeches(
+            conn, name,
+            date_from=date_from or None, date_to=date_to or None,
+            activity_type=activity_type or None, section=section or None,
+            newest_first=True,
+            limit=PROFILE_PAGE_SIZE, offset=(page - 1) * PROFILE_PAGE_SIZE)
 
-            # Chamber — most common page_header for this speaker
-            cur.execute("""
-                SELECT page_header FROM speeches
-                WHERE speaker_key = %s AND page_header IS NOT NULL
-                GROUP BY page_header ORDER BY COUNT(*) DESC LIMIT 1
-            """, [key])
-            ph_row = cur.fetchone()
-            ph = (ph_row["page_header"] if ph_row else "") or ""
-            chamber = "council" if "council" in ph.lower() else "assembly"
+    pages = -(-total // PROFILE_PAGE_SIZE) if total else 1
 
-            # Debate count — unique (filename, section_header) pairs
-            cur.execute("""
-                SELECT COUNT(DISTINCT (filename, section_header)) AS debate_count
-                FROM speeches WHERE speaker_key = %s
-            """, [key])
-            debate_count_row = cur.fetchone()
-            debate_count = debate_count_row["debate_count"] if debate_count_row else 0
+    # Filters minus page, so the pagination links' plain-href fallback (no
+    # htmx, no hx-include) still carries every filter — same contract as the
+    # /members index.
+    qs_pairs = [(k, v) for k, v in (("activity_type", activity_type),
+                                    ("section", section),
+                                    ("date_from", date_from),
+                                    ("date_to", date_to)) if v]
+    base_qs = urlencode(qs_pairs)
 
-    return templates.TemplateResponse(request, "speaker.html", context={
-        "speaker": dict(speaker),
-        "speeches": speeches, "page": page, "page_size": page_size,
-        "chamber": chamber,
-        "debate_count": debate_count,
-        "compact_header": True,
-    })
+    # A member whose first recorded speech IS the first day of the corpus
+    # window may well have served earlier — the record starts where the index
+    # starts, which is not a fact about their career.
+    window_start = corpus_stats().get("coverage_start")
+    record_begins_at_window = bool(
+        profile.get("first_seen") and profile["first_seen"] == window_start)
+
+    context = {
+        "profile": profile,
+        "speeches": speeches, "total": total,
+        "page": page, "pages": pages, "page_size": PROFILE_PAGE_SIZE,
+        "activity_type": activity_type, "section": section,
+        "date_from": date_from, "date_to": date_to,
+        "base_qs": base_qs,
+        "member_key": profile["name"],
+        "record_begins_at_window": record_begins_at_window,
+        # The bill test and the slug both come from web/app/bills.py — the
+        # regex is defined once, there.
+        "is_bill_title": is_bill_title, "bill_slug": bill_slug,
+        "compact_header": True, "active_nav": "members",
+    }
+
+    # One URL, two representations — same pattern as /members: an htmx filter
+    # swap wants only the speech list, a browser needs the whole page.
+    if request.headers.get("HX-Request"):
+        return templates.TemplateResponse(
+            request, "partials/member_speeches.html", context=context)
+    return templates.TemplateResponse(request, "speaker.html", context=context)
+
+
+@router.get("/speaker/{name}")
+def speaker_profile_redirect(request: Request, name: str):
+    """/speaker/<name> was the profile URL until the 2026-08-18 members-pages
+    work made /members/<name> canonical. 301 for the same reason /speakers ->
+    /members is: a permanent rename. The query string is preserved so
+    ?format=md|json keeps working on the old URL for anything already pointing
+    at it (llms.txt, external agents).
+    """
+    qs = request.url.query
+    return RedirectResponse(f"/members/{quote(name)}{'?' + qs if qs else ''}",
+                            status_code=301)
