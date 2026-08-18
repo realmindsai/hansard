@@ -30,25 +30,31 @@
       Every speech in the corpus. Search to see matches by year.
     {% endif %}
   </p>
-  <svg width="100%" height="72" viewBox="0 0 {{ svg_w }} 72"
+  {# Bars only in the SVG. preserveAspectRatio="none" stretches the viewBox
+     non-uniformly, which is fine for rectangles but smears any <text> glyphs
+     — the axis labels live in the HTML grid below, one column per bar, so
+     they align without ever being scaled. Bars are centred in their slot so
+     bar centres and column centres coincide. #}
+  <svg width="100%" height="54" viewBox="0 0 {{ svg_w }} 54"
        preserveAspectRatio="none" style="display:block"
        role="img"
        aria-label="{% for item in year_counts %}{{ item.yr }}: {{ item.n }} speeches. {% endfor %}">
     {% for item in year_counts %}
-    {% set x = loop.index0 * (bar_w + gap) %}
+    {% set x = loop.index0 * (bar_w + gap) + gap / 2 %}
     {% set bar_h = (item.n / max_n * 52) | round(0, 'ceil') | int %}
     <rect x="{{ x }}" y="{{ 52 - bar_h }}" width="{{ bar_w }}" height="{{ bar_h }}"
           fill="var(--vh-council)" opacity="0.75">
       <title>{{ item.yr }}: {{ "{:,}".format(item.n) }} speeches</title>
     </rect>
-    {# Label alternate years: every year overlaps at this width. #}
-    {% if loop.index0 % 2 == 0 or loop.last %}
-    <text x="{{ x + bar_w / 2 }}" y="66" text-anchor="middle"
-          font-size="9" fill="var(--vh-mute)"
-          font-family="var(--vh-mono)">{{ item.yr | string | replace('20', '') }}</text>
-    {% endif %}
     {% endfor %}
   </svg>
+  {# Alternate-year labels: every year overlaps at this width. The final year
+     is skipped when odd-indexed neighbours would crowd it, never duplicated. #}
+  <div style="display:grid;grid-template-columns:repeat({{ year_counts | length }}, 1fr);margin-top:2px">
+    {% for item in year_counts %}
+    <span class="vh-mono" style="font-size:9px;color:var(--vh-mute);text-align:center">{% if loop.index0 % 2 == 0 %}{{ item.yr | string | replace('20', '', 1) if item.yr >= 2000 else item.yr }}{% endif %}</span>
+    {% endfor %}
+  </div>
   <div class="vh-meta" style="margin-top:2px;font-size:11px">
     peak {{ "{:,}".format(max_n) }} in {{ (year_counts | sort(attribute='n') | last).yr }}
   </div>
