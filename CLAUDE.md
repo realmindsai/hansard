@@ -9,6 +9,7 @@ Pipeline that turns Victorian Parliament Hansard speeches into a searchable corp
 ```
 scrape PDFs (bash, archival)        →  hansard_pdfs/*.pdf
 extract speeches (Python, primary)  →  Postgres speeches/speakers
+mine roles/interjections/portraits  →  Postgres speaker_roles/interjections/speaker_year_counts
 embed chunks                        →  Postgres chunks (vector(1024) HNSW + tsvector GIN)
 web UI (FastAPI)                    →  hansard.realmindsai.com.au
 ```
@@ -23,8 +24,9 @@ Production runs on **totoro** (`/tank/code/hansard/`). Local dev on dewlap4 stay
 |---|---|---|---|
 | 1. Scrape PDFs | `download_hansard/` (bash, idempotent) | `hansard_pdfs/*.pdf` | Working. Weekly cron Sun 02:00 on totoro. Reference archive only — does not feed the speech corpus. |
 | 2. API extract | `src/hansard/extract/` + `hansard extract` CLI | `speeches`/`speakers` rows in Postgres `hansard` | Working. Phase 1 = 2018-present (~94k speeches across 354 sitting days). Cache under `/tank/code/hansard/hansard_cache/`. |
+| 2a. Mine roles/interjections/portraits | `hansard mine-roles`, `mine-interjections`, `fetch-portraits` CLIs | `speaker_roles`/`interjections`/`speaker_year_counts` rows + `speakers.portrait` | Working. Derived from `speakers`/`speaker_key`, so runs after rebuild-speakers. Non-fatal in the refresh script. |
 | 3. Embeddings | `web/db/embed.py` | `chunks` rows + 1024-dim BGE embeddings | Working. Run after each extraction batch. ~156k chunks for the Phase 1 corpus. |
-| 4. Web | `web/app/` + `web/hansard.service` | FastAPI on totoro:8200 (proxied to `hansard.realmindsai.com.au`) | Working. Reads Postgres `speeches`/`chunks`/`speakers`. |
+| 4. Web | `web/app/` + `web/hansard.service` | FastAPI on totoro:8200 (proxied to `hansard.realmindsai.com.au`) | Working. Reads Postgres `speeches`/`chunks`/`speakers`/`speaker_roles`/`interjections`. Routes: `/members` (canonical index), `/members/<key>` (canonical profile); `/speakers` and `/speaker/<name>` 301-redirect to these. |
 
 ## Key paths
 
@@ -137,10 +139,56 @@ HTTP 200). `external_url` is a search-session-scoped `isysquery/<uuid>` link and
 **dead — 404 on every row**; never build a citation on it. `fetched_at` is populated
 per speech and is the real "last updated" source.
 
+### Members pages (2026-08-18, migration 005)
+
+`/members` is the canonical index (pagination, chamber/status/party/era filters,
+party timelines) and `/members/<key>` the canonical profile (roles, activity,
+topics, notable speeches, interactions, scoped ask). `/speakers` and
+`/speaker/<name>` now 301 to these — keep the old routes working, don't remove
+them.
+
+**Metric definition changed:** `speakers.speeches_per_sitting_day` used to be
+`speech_count / days-the-member-spoke` (days spoken), which rewarded speaking on
+consecutive days rather than being active relative to opportunity. It is now
+`speech_count / house_sitting_days`, where `house_sitting_days` is the count of
+days *their house* sat within the member's first/last-seen window — so the
+value can legitimately be **< 1.0** for a quiet member. `speakers.sitting_days`
+is unchanged and still means "days on which the member spoke", not a sitting
+count — don't confuse the two columns.
+
+**`speaker_roles` and `interjections` are derived tables, rebuilt wholesale by
+the `mine-roles`/`mine-interjections` CLIs** (`hansard/roles.py`,
+`hansard/interject.py`) from `speeches`/`speaker_key` text — the underlying
+speech text is never modified. Re-running a mine-* stage after a corpus refresh
+recomputes these from scratch; there's no incremental update path.
+**Interjection counts are lower bounds**: only *named* interjections
+(`interjector_key` resolved) are attributable, so anonymous "Members
+interjecting" rows are stored (for audit) but excluded from the interaction
+counts and network aggregates shown on profile pages.
+
+**Migration + rollout** (`web/db/migrations/005_members_pages.sql`, human-gated,
+not part of routine deploys):
+
+1. Apply `005_members_pages.sql` on totoro as `postgres` (tables in this DB are
+   postgres-owned — see the 001 header): `sudo -n -u postgres psql -p 5433 -d
+   hansard -f web/db/migrations/005_members_pages.sql`.
+2. Re-audit tablespaces (see "Storage" above) — expect every `public` relation
+   still on `nvme`.
+3. Backfill in order: `hansard rebuild-speakers && hansard mine-roles &&
+   hansard mine-interjections && hansard fetch-portraits` — roles/interjections/
+   portraits all read `speakers.speaker_key`, so they must follow
+   rebuild-speakers, and must run once by hand before the scheduled refresh's
+   non-fatal stages have anything to build on.
+4. Deploy the web app; smoke-test `/members`, `/members/<key>`, `?format=md`,
+   and confirm `/speakers` still redirects.
+5. Confirm the next `hansard-refresh.service` run is green end-to-end (mine-*
+   stages included).
+
 ### Bills, Sittings and the Ask cache
 
-Three browse axes now exist beside search: **speaker** (`/speaker/<key>`), **day**
-(`/sittings/<date>`), and **bill** (`/bills/<slug>`).
+Three browse axes now exist beside search: **speaker** (`/members/<key>`, see
+"Members pages" above), **day** (`/sittings/<date>`), and **bill**
+(`/bills/<slug>`).
 
 **Bills** (`web/app/bills.py`) are `section_header` values ending in `BILL <year>`
 — 544 of them. Do **not** loosen this to "contains BILL": that matches condolence
@@ -168,7 +216,7 @@ refresh that adds speeches retires cached answers automatically.
 Spec: `docs/superpowers/specs/2026-08-18-hansard-ai-interface-design.md` (hansard-a7e).
 
 Three surfaces, **one formatter** (`web/app/aiformat.py`) — ?format=md|json on
-`/search`, `/speaker/<key>`, `/debate/…`, `/sittings/<date>`, `/bills` and `/bills/<slug>`;
+`/search`, `/members/<key>`, `/debate/…`, `/sittings/<date>`, `/bills` and `/bills/<slug>`;
 `/llms.txt`; and an MCP server at `/mcp` (`web/app/mcp_server.py`, FastMCP,
 stateless streamable HTTP, retrieval-only — 11 tools, shared SQL in
 `web/app/queries.py`). hansard-7pk (copy-for-AI) must reuse `aiformat`, not
@@ -197,7 +245,8 @@ because behind cloudflared the socket peer is always localhost —
 ## Corpus refresh (scheduled)
 
 ```
-scripts/refresh_corpus.sh   extract -> rebuild-speakers -> embed -> generate-summaries
+scripts/refresh_corpus.sh   extract -> rebuild-speakers -> mine-roles -> mine-interjections
+                             -> fetch-portraits -> embed -> generate-summaries
 web/hansard-refresh.timer   daily 04:00, Persistent, 20m jitter
 ```
 
@@ -213,7 +262,10 @@ journalctl -u hansard-refresh.service -n 50
 
 Ordering is load-bearing: embeddings must not run before the day's speeches are
 committed, and speaker identities must be rebuilt before the web app joins on
-`speaker_key`. Summaries are deliberately non-fatal. The script uses a 21-day
+`speaker_key`. `mine-roles`/`mine-interjections`/`fetch-portraits` also read
+`speakers`/`speaker_key`, so they run right after rebuild-speakers (before or
+after embed doesn't matter — they don't touch chunks). Summaries and the three
+mine-* stages are all deliberately non-fatal. The script uses a 21-day
 lookback rather than "since last date" because Hansard corrects proofs after first
 publication; re-reading is cheap (cached) and the upsert is keyed on date+position.
 

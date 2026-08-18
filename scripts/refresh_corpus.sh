@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Advance the searchable corpus: extract -> canonical speakers -> embed -> summarise.
+# Advance the searchable corpus: extract -> canonical speakers -> mine roles/
+# interjections/portraits -> embed -> summarise.
 #
 # Why this exists (hansard-hw9): only the PDF mirror was scheduled. The three
 # stages that actually build the searchable product were manual, so the corpus
@@ -10,7 +11,9 @@
 #
 # Ordering is load-bearing: embeddings must not run before the day's speeches are
 # committed, and speaker identities must be rebuilt before the web app joins on
-# speaker_key.
+# speaker_key. mine-roles/mine-interjections/fetch-portraits read speakers/
+# speaker_key too, so they follow rebuild-speakers; they don't touch chunks, so
+# their position relative to embed doesn't matter.
 #
 # Idempotent. extract_range commits per day and resumes from extraction_log, so a
 # failed or interrupted run is safe to repeat.
@@ -73,6 +76,38 @@ run_stage extract "$BIN/hansard" extract --since "$SINCE" --end today
 # 2. Canonical speaker identities + party timeline. Must precede any web read,
 #    because the app joins speeches.speaker_key to speakers.name.
 run_stage rebuild-speakers "$BIN/hansard" rebuild-speakers
+
+# 2a-2c. Roles, interjections and portraits are derived from speakers/speaker_key,
+# so they must follow rebuild-speakers. They don't touch chunks, so they can run
+# before or after embed; kept here so all speaker-identity-dependent mining is
+# grouped together. Each is non-fatal, same rationale as summaries below: these
+# are member-profile enhancements, not part of the searchable corpus itself.
+log "start mine-roles"
+if "$BIN/hansard" mine-roles; then
+  log "done mine-roles"
+else
+  code=$?
+  log "mine-roles failed (exit $code) — continuing, corpus is already searchable"
+  notify_failure "mine-roles (non-fatal)" "$code"
+fi
+
+log "start mine-interjections"
+if "$BIN/hansard" mine-interjections; then
+  log "done mine-interjections"
+else
+  code=$?
+  log "mine-interjections failed (exit $code) — continuing, corpus is already searchable"
+  notify_failure "mine-interjections (non-fatal)" "$code"
+fi
+
+log "start fetch-portraits"
+if "$BIN/hansard" fetch-portraits; then
+  log "done fetch-portraits"
+else
+  code=$?
+  log "fetch-portraits failed (exit $code) — continuing, corpus is already searchable"
+  notify_failure "fetch-portraits (non-fatal)" "$code"
+fi
 
 # 3. Embeddings for speeches that do not have chunks yet.
 run_stage embed "$BIN/python" -m web.db.embed \

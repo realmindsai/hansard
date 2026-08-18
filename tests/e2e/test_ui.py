@@ -66,6 +66,66 @@ class TestDebatePage:
         expect(page.locator(".vh-toc")).to_be_visible()
 
 
+class TestMembersJourney:
+    """/members -> filter by party -> open a member -> profile speech list filter.
+
+    2026-08-18 members-pages (Task 13): /members replaced /speakers as the
+    canonical index (both still work; /speakers 301s here), and each row links
+    to /members/<key> rather than /speaker/<key>.
+    """
+
+    def test_members_index_renders(self, page: Page):
+        page.goto(f"{BASE}/members")
+        expect(page.locator(".vh-members-table")).to_be_visible()
+
+    def test_party_filter_updates_grid(self, page: Page):
+        """Checking a party chip must htmx-swap #speaker-grid, not navigate away."""
+        page.goto(f"{BASE}/members")
+        party_checkbox = page.locator('#member-controls input[name="party"]').first
+        if party_checkbox.count() == 0:
+            pytest.skip("No party filter chips rendered for this corpus window")
+        party_checkbox.check()
+        page.wait_for_timeout(400)  # htmx swap on change
+        assert page.url.startswith(f"{BASE}/members")
+        expect(page.locator("#speaker-grid")).to_be_visible()
+
+    def test_member_row_links_to_profile_with_header_and_speeches(self, page: Page):
+        page.goto(f"{BASE}/members")
+        row_link = page.locator(".vh-members-table a.vh-link").first
+        expect(row_link).to_be_visible()
+        row_link.click()
+        page.wait_for_url(f"{BASE}/members/*")
+
+        # Header: display name + speeches-per-sitting-day / total stats.
+        expect(page.locator("h1.vh-display")).to_be_visible()
+        expect(page.locator(".vh-speaker-stats")).to_be_visible()
+
+        # Speech list.
+        expect(page.locator("#member-speeches")).to_be_visible()
+
+    def test_member_speech_list_filter_swaps_list_only(self, page: Page):
+        """Changing the activity_type filter must htmx-swap #member-speeches,
+        leaving the header (fetched once, expensive to render) untouched."""
+        page.goto(f"{BASE}/members")
+        row_link = page.locator(".vh-members-table a.vh-link").first
+        expect(row_link).to_be_visible()
+        row_link.click()
+        page.wait_for_url(f"{BASE}/members/*")
+
+        activity_select = page.locator('#member-speech-filters select[name="activity_type"]')
+        options = activity_select.locator("option")
+        if options.count() < 2:
+            pytest.skip("Member has no activity_type filter options for this corpus window")
+
+        header_name = page.locator("h1.vh-display").inner_text()
+        activity_select.select_option(index=1)
+        page.wait_for_timeout(400)  # htmx swap on change
+
+        # Header survived the swap (it lives outside #member-speeches).
+        expect(page.locator("h1.vh-display")).to_have_text(header_name)
+        expect(page.locator("#member-speech-count")).to_be_visible()
+
+
 class TestSearchFilters:
     def test_era_filter_included_in_keystroke_search(self, page: Page):
         """Typing in the search box while an era checkbox is checked must include era in POST."""
