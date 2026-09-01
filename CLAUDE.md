@@ -438,3 +438,12 @@ Then on totoro: `git pull --ff-only` (stash uncommitted `uv.lock` first if neede
 
 - Web UI v2 redesign — see `docs/superpowers/specs/2026-04-25-hansard-v2-redesign-design.md`.
 - Pre-2018 corpus — out of scope for Phase 1; the search API doesn't have it.
+- Agent-native operations layer (`hansard status`/`doctor`, `refresh_runs`
+  ledger, triage `/health`, llms.txt recipes) — **designed, not yet built**.
+  Spec: `docs/superpowers/specs/2026-09-01-agent-native-system-design.md`
+  (draft, awaiting dw approval); plan:
+  `docs/superpowers/plans/2026-09-01-agent-native-system.md`. The spec also
+  states the five-layer system model and the invariant table — read it for
+  orientation before deep work in this repo. Once implemented, the pasted SQL
+  checks in this file (tablespace audit, rollout step 8) move into
+  `hansard doctor` per that spec's D7.
