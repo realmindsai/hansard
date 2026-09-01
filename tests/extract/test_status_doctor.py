@@ -93,6 +93,29 @@ def test_status_cli_exits_2_when_db_unreachable(monkeypatch):
     assert "Traceback" not in res.output
 
 
+def test_doctor_runs_all_checks_without_raising(clean_ledger):
+    from hansard.doctor import run_checks
+    with open_db() as c:
+        report = run_checks(c)
+    assert len(report["checks"]) == 6
+    assert all(ch["status"] in ("pass", "fail", "skipped", "error")
+               for ch in report["checks"])
+    # No check may die on the real schema; a genuine violation is a fail,
+    # never an error.
+    assert not [ch for ch in report["checks"] if ch["status"] == "error"], report
+
+
+def test_doctor_data_integrity_checks_pass_on_production():
+    """speaker-join and chunk-integrity are true today. If this fails it is a
+    real finding — stop and investigate, don't loosen the test."""
+    from hansard.doctor import run_checks
+    with open_db() as c:
+        report = run_checks(c)
+    by_name = {ch["name"]: ch for ch in report["checks"]}
+    assert by_name["speaker-join"]["status"] == "pass", by_name["speaker-join"]
+    assert by_name["chunk-integrity"]["status"] == "pass", by_name["chunk-integrity"]
+
+
 def test_log_stage_finish_twice_is_idempotent(clean_ledger):
     from hansard.cli.main import cli
     runner = CliRunner()

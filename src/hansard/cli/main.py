@@ -291,6 +291,29 @@ def status(as_json):
     click.echo(_json.dumps(report, indent=2) if as_json else render_status(report))
 
 
+@cli.command()
+@click.option("--json", "as_json", is_flag=True, help="Emit the report as one JSON object.")
+def doctor(as_json):
+    """Run the data-invariant checks; exit 0 all pass, 1 violation, 2 no DB.
+
+    Each check is the executable form of a rule that used to live as prose
+    (see src/hansard/doctor.py). Read-only. A skipped check (precondition
+    absent, e.g. sparse scratch DB) is not a failure.
+    """
+    import json as _json
+    import psycopg2
+    from hansard.doctor import exit_code_for, render_doctor, run_checks
+
+    try:
+        with open_db() as conn:
+            report = run_checks(conn)
+    except psycopg2.Error as exc:
+        click.echo(f"doctor: cannot check — {str(exc).strip()}", err=True)
+        sys.exit(2)
+    click.echo(_json.dumps(report, indent=2) if as_json else render_doctor(report))
+    sys.exit(exit_code_for(report))
+
+
 def log_stage_upsert(conn, run_id: str, stage: str, started_at: str,
                      finished_at: str | None = None, exit_code: int | None = None,
                      detail: str | None = None) -> None:
