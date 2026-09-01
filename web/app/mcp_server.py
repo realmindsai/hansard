@@ -90,6 +90,24 @@ def corpus_coverage() -> str:
         f"{stats.get('member_count') or '?'} members across "
         f"{stats.get('sitting_days') or '?'} sitting days",
         source_url=f"{aiformat.SITE}/about-data")
+    with get_conn() as conn:
+        refresh = queries.last_refresh(conn)
+    if refresh and refresh.get("finished_at"):
+        failed = refresh.get("failed_stages") or []
+        outcome = ("all stages green" if not failed
+                   else "failed stages: " + ", ".join(failed))
+        refresh_line = f"- Last refresh completed {refresh['finished_at']} ({outcome}).\n"
+    else:
+        refresh_line = "- No refresh recorded in the ledger yet.\n"
+    freshness = (
+        "\n\n## Freshness\n"
+        "- Refreshed nightly (~04:00 Melbourne) from the Parliament API. A "
+        "coverage end weeks in the past usually means Parliament is in "
+        "recess, not a stale corpus.\n"
+        "- Hansard revises proofs, so speeches from roughly the last 3 weeks "
+        "may still change.\n"
+        + refresh_line
+    )
     limits = (
         "\n\n## Known limitations\n"
         "- The Parliament search API this corpus is built from only covers "
@@ -108,7 +126,7 @@ def corpus_coverage() -> str:
         "- aggregate — counts over time/party/speaker (keyword matching)\n"
         "- list_speeches — walk one member's record chronologically"
     )
-    return head + limits
+    return head + freshness + limits
 
 
 @_safe

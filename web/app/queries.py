@@ -380,6 +380,46 @@ def aggregate(conn, group_by: str, query: str | None = None,
         return [dict(r) for r in cur.fetchall()]
 
 
+def last_refresh(conn) -> dict | None:
+    """The newest refresh run, folded to {run_id, finished_at, failed_stages}.
+
+    Spec: 2026-09-01-agent-native-system-design.md (D4/D5). Returns None on
+    an empty ledger AND on a pre-006 database with no refresh_runs table at
+    all — /health and corpus_coverage must degrade, never 500. The rollback
+    matters: an UndefinedTable error poisons the transaction otherwise.
+    """
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT run_id FROM refresh_runs ORDER BY started_at DESC LIMIT 1")
+            row = cur.fetchone()
+            if not row:
+                return None
+            run_id = row[0]
+            cur.execute("""
+                SELECT max(finished_at),
+                       array_remove(array_agg(stage ORDER BY started_at)
+                           FILTER (WHERE exit_code IS NOT NULL AND exit_code <> 0), NULL)
+                FROM refresh_runs WHERE run_id = %s
+            """, (run_id,))
+            finished_at, failed = cur.fetchone()
+        return {"run_id": run_id,
+                "finished_at": str(finished_at) if finished_at else None,
+                "failed_stages": list(failed or [])}
+    except Exception:
+        conn.rollback()
+        return None
+
+
+def chunk_backlog(conn) -> int:
+    """Speeches not yet embedded — the refresh script's own embed predicate."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT count(*) FROM speeches s
+            WHERE NOT EXISTS (SELECT 1 FROM chunks c WHERE c.speech_id = s.id)
+        """)
+        return cur.fetchone()[0]
+
+
 def nearest_sitting_days(conn, date: str) -> tuple[str | None, str | None]:
     """The sitting days either side of *date* — for friendly bad-date errors."""
     with conn.cursor() as cur:

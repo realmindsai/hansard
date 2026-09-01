@@ -73,11 +73,22 @@ def llms_txt():
     from web.app.corpus import corpus_stats
     from web.app.display import human_date
 
+    from web.app.db import get_conn
+    from web.app.queries import last_refresh
+
     stats = corpus_stats()
     start = human_date(stats.get("coverage_start")) if stats.get("coverage_start") else "unknown"
     end = human_date(stats.get("coverage_end")) if stats.get("coverage_end") else "unknown"
     n = stats.get("speech_count")
     count = f"{n:,}" if n else "an unknown number of"
+    try:
+        with get_conn() as conn:
+            refresh = last_refresh(conn)
+    except Exception:
+        refresh = None
+    refresh_line = (f"- Last refresh completed {refresh['finished_at']}."
+                    if refresh and refresh.get("finished_at") else
+                    "- No refresh recorded in the ledger yet.")
     text = f"""# Victorian Hansard (hansard.realmindsai.com.au)
 
 A searchable corpus of Victorian Parliament Hansard speeches, built from the
@@ -90,6 +101,14 @@ canonical Parliament of Victoria Hansard search API.
 - These are verbatim parliamentary records. A member asserting something does
   not make it true.
 - Citations: every speech carries the official Parliament PDF URL.
+
+## Freshness — how to read the coverage-end date
+- Refreshed nightly (~04:00 Melbourne) from the Parliament API. A coverage
+  end weeks in the past usually means Parliament is in recess, not that the
+  corpus is stale — check /health for the last refresh outcome.
+- Hansard revises proofs after first publication, so speeches from roughly
+  the last 3 weeks may still change.
+{refresh_line}
 
 ## Machine-readable endpoints (append &format=md or &format=json)
 - /search?q=<terms>&mode=semantic|keyword|exact&format=md — ranked excerpts
@@ -115,6 +134,22 @@ canonical Parliament of Victoria Hansard search API.
 - Start with corpus_coverage; resolve_speaker distinguishes "not in the
   corpus window" from "no such member".
 
+## Recipes — tool compositions that work
+- Position synthesis: resolve_speaker(name) -> search_hansard(topic,
+  speaker=key) -> get_speech(ids); quote only from full text, cite pdf_url.
+- Person absent: resolve_speaker says "not in the corpus window" -> report
+  exactly that; absence is NOT evidence they never spoke.
+- Bill lifecycle: list_bills(q=...) -> get_bill(slug) -> get_debate(date,
+  section) for the reading debates it points to.
+- Quote verification: search_hansard(mode=exact, query="the exact words")
+  -> get_speech([id]) -> quote with the official PDF citation.
+- Trend over time: aggregate(group_by=month, query=term) — keyword counts
+  only; semantic matches have no cutoff and cannot be counted honestly.
+- Bulk member record: resolve_speaker -> list_speeches(key, date range) ->
+  get_speech in batches of at most 20 ids.
+- On /search (HTTP): speaker= is an exact canonical key, not a substring —
+  resolve the name first (resolve_speaker, or key: from /members?format=md).
+
 ## Human site
 - https://hansard.realmindsai.com.au/ (search, members, sittings, bills)
 - Provenance and limitations: /about-data
@@ -124,7 +159,30 @@ canonical Parliament of Victoria Hansard search API.
 
 @app.get("/health")
 def health():
-    return JSONResponse({"status": "ok", "db": "ok" if _db_ok else "unavailable"})
+    """Triage-grade health: enough to answer "is the corpus current, did last
+    night's refresh go green, is anything backlogged" without SSH.
+
+    Spec: 2026-09-01-agent-native-system-design.md (D4). Read-only, cheap
+    (three small queries), and it degrades rather than 500s: a pre-006 DB
+    reports last_refresh null, an unreachable DB reports db "unavailable"
+    with the corpus fields null.
+    """
+    payload = {"status": "ok", "db": "ok" if _db_ok else "unavailable",
+               "corpus_current_to": None, "last_refresh": None,
+               "chunk_backlog": None}
+    try:
+        from web.app import queries
+        from web.app.db import get_conn
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT max(date) FROM speeches WHERE date <> ''")
+                payload["corpus_current_to"] = cur.fetchone()[0]
+            payload["chunk_backlog"] = queries.chunk_backlog(conn)
+            payload["last_refresh"] = queries.last_refresh(conn)
+            payload["db"] = "ok"
+    except Exception:
+        payload["db"] = "unavailable"
+    return JSONResponse(payload)
 
 _COMING_SOON = """<!DOCTYPE html><html><head><title>{title} — Victorian Hansard</title>
 <link rel="stylesheet" href="/static/style.css?v=2"></head>

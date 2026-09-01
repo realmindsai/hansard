@@ -117,3 +117,25 @@ class TestLlmsTxt:
         assert "/members?format=md" in r.text
         assert "2018" in r.text  # coverage window
         assert "verbatim" in r.text.lower()
+
+    def test_freshness_and_recipes(self, client):
+        """Spec 2026-09-01 D5/D6: cadence so agents can tell recess from
+        staleness, and the tool compositions so they stop rediscovering them."""
+        r = client.get("/llms.txt")
+        assert "## Recipes" in r.text
+        assert "nightly" in r.text
+        assert "revises proofs" in r.text
+        assert "mode=exact" in r.text  # the quote-verification recipe
+        # exact-key gotcha on /search's machine surface is stated
+        assert "exact canonical key" in r.text
+
+
+class TestCorpusCoverageFreshness:
+    def test_mentions_proof_revision_and_refresh_state(self, pg_conn):
+        from web.app import mcp_server
+        out = mcp_server.corpus_coverage()
+        assert "## Freshness" in out
+        assert "revises proofs" in out
+        # Either a recorded refresh or the explicit no-ledger line — never silence.
+        assert ("Last refresh completed" in out
+                or "No refresh recorded" in out)
