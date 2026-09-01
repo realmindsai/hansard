@@ -18,6 +18,27 @@ The PDF scraper still runs weekly as an archival mirror, but the speech corpus i
 
 Production runs on **totoro** (`/tank/code/hansard/`). Local dev on dewlap4 stays in sync via `git pull` on totoro after pushing here.
 
+## System model — orient here first
+
+Five layers; every rule in this file is a property of a layer boundary. Full
+model + invariant table: `docs/superpowers/specs/2026-09-01-agent-native-system-design.md`.
+
+```
+L4  Self-description   corpus_coverage · /llms.txt · /about-data · /health ·
+                        hansard status · hansard doctor · refresh_runs ledger
+L3  Surfaces           HTML · ?format=md|json · /mcp — ONE formatter (aiformat.py)
+L2  Derived legibility speakers · speaker_roles · interjections · chunks · summaries
+                        — pure functions of L1, rebuilt wholesale, never hand-edited
+L1  The Record         speeches + extraction_log — verbatim, provenance-carrying
+L0  Sources            Parliament search API · PDF mirror · immutable hansard_cache/
+```
+
+**Situational awareness is one call, not archaeology:** `hansard status
+[--json]` reports record/derived/refresh/storage state (exit 2 = no DB, never
+judges); `hansard doctor [--json]` judges the data invariants (exit 1 =
+violation); `/health` serves the triage payload remotely (corpus_current_to,
+last_refresh, chunk_backlog). Check these before journalctl or hand SQL.
+
 ## Pipeline stages — current state
 
 | Stage | Code | Output | Status |
@@ -60,20 +81,15 @@ Fix: all 17 `public` tables/indexes moved to the pre-existing `nvme` tablespace
 `ALTER DATABASE hansard SET default_tablespace = nvme` is set, so new objects land
 there automatically. **But `CREATE INDEX` with an explicit `TABLESPACE` clause, or
 a restore from a dump that carries tablespace info, can put things back on the
-mirror.** After any schema migration or reindex, re-audit:
-
-```sql
-SELECT COALESCE(ts.spcname,'pg_default(HDD)') AS loc, count(*)
-FROM pg_class c LEFT JOIN pg_tablespace ts ON c.reltablespace = ts.oid
-WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','i')
-GROUP BY 1;   -- expect ONE row, and that row's loc = nvme
-```
+mirror.** After any schema migration or reindex, re-audit: run `hansard doctor`
+— its `tablespace` check IS this audit, executable (the SQL's one home is
+`src/hansard/status.py::TABLESPACE_SQL`).
 
 The expected count is **not** a fixed 17 any more — migration 005 (members
 pages) added tables and indexes and took it to roughly two dozen, and every
-later migration moves it again. Audit the *shape*, not the number: one row,
-`nvme`, and nothing under `pg_default(HDD)`. The same check is step 2 of the
-members-pages rollout below.
+later migration moves it again. The check audits the *shape*, not the number:
+one row, `nvme`, and nothing under `pg_default(HDD)`. The same check is step 2
+of the members-pages rollout below.
 
 Two consequences: `pg_basebackup`/dump-restore must account for the tablespace, and
 the DB now depends on `/nvme/models` being mounted.
@@ -203,22 +219,14 @@ not part of routine deploys):
    passages retrieval actually returns and how long the answer takes. A scoped
    ask that retrieves ~nothing should say so, not answer confidently from three
    fragments.
-8. Run the two verification queries that catch systematic parse failures:
-   ```sql
-   -- dash-parse check: an electorate still holding role text means the
-   -- en/em-dash split in the roles pass missed a spelling of the dash.
-   SELECT name, electorate FROM speakers WHERE electorate ~ '[–—-]';
-
-   -- per-house interjection attribution: the Council names members as
-   -- "Hon. X", so a Council NULL-rate far above the Assembly's means
-   -- interjector_key resolution is failing systematically, not just on the
-   -- genuinely anonymous "Members interjecting" rows.
-   SELECT s.house,
-          count(*) FILTER (WHERE i.interjector_key IS NULL) AS unattributed,
-          count(*) AS total
-   FROM interjections i JOIN speeches s ON s.id = i.speech_id
-   GROUP BY 1;
-   ```
+8. Run `hansard doctor` — its `dash-parse` and `interjection-attribution`
+   checks are these verifications, executable (home: `src/hansard/doctor.py`,
+   with the why for each threshold). Note doctor's dash predicate is
+   deliberately NARROWER than the `[–—-]` this step originally prescribed:
+   a bare hyphen in a compound electorate name ("South-West Coast") is
+   legitimate — the first doctor run (2026-09-01) proved the wide predicate
+   flags 12 real electorates and zero leaks. The leak signature is an
+   en/em dash or a spaced hyphen.
 9. `sudo systemctl start hansard-refresh.timer` again, then confirm the next
    `hansard-refresh.service` run is green end-to-end (mine-* stages included).
    `hansard fetch-portraits` now exits non-zero when it skips (empty API
@@ -320,9 +328,15 @@ mine-* stages are all deliberately non-fatal. The script uses a 21-day
 lookback rather than "since last date" because Hansard corrects proofs after first
 publication; re-reading is cheap (cached) and the upsert is keyed on date+position.
 
+**Every stage writes the `refresh_runs` ledger** (migration 006) via
+`hansard log-stage`, ||-absorbed so a ledger failure can never break the
+refresh. `hansard status` (or `curl /health`) reads it back — did last night
+go green, which non-fatal stage has been failing — so check that before
+journalctl. The Slack alert carries the run_id that keys the ledger rows.
+
 **Before this existed the corpus went 4.5 months stale silently** — only the PDF
 mirror was scheduled. If `/about-data` shows a stale "record last updated", check
-`systemctl list-timers` first.
+`hansard status`, then `systemctl list-timers`.
 
 ## Scraper (`download_hansard/`)
 
@@ -391,6 +405,14 @@ pkill -f "ssh -f -N -L 15433"
 
 Tests skip silently if `HANSARD_PG_DSN` is unset.
 
+**An aborted tests/web run can leak fixture rows into the production DB**:
+several web tests commit fixture speakers/speeches (then delete at teardown),
+so a run killed mid-test leaves them behind. Found 2026-09-01 as four 2099-
+dated speeches and two fixture speaker identities live in prod (`hansard
+status` showed coverage ending 2099-03-20). `hansard status`/`doctor` surface
+this; the wholesale `rebuild-speakers` in the nightly refresh clears the
+speaker side once the speeches are deleted.
+
 ## Web service config (`web/.env` on totoro)
 
 Read by `web/app/config.py` (pydantic-settings, `HANSARD_` prefix):
@@ -438,12 +460,9 @@ Then on totoro: `git pull --ff-only` (stash uncommitted `uv.lock` first if neede
 
 - Web UI v2 redesign — see `docs/superpowers/specs/2026-04-25-hansard-v2-redesign-design.md`.
 - Pre-2018 corpus — out of scope for Phase 1; the search API doesn't have it.
-- Agent-native operations layer (`hansard status`/`doctor`, `refresh_runs`
-  ledger, triage `/health`, llms.txt recipes) — **designed, not yet built**.
-  Spec: `docs/superpowers/specs/2026-09-01-agent-native-system-design.md`
-  (draft, awaiting dw approval); plan:
-  `docs/superpowers/plans/2026-09-01-agent-native-system.md`. The spec also
-  states the five-layer system model and the invariant table — read it for
-  orientation before deep work in this repo. Once implemented, the pasted SQL
-  checks in this file (tablespace audit, rollout step 8) move into
-  `hansard doctor` per that spec's D7.
+- Agent-native operations layer rationale (`hansard status`/`doctor`,
+  `refresh_runs` ledger, triage `/health`, llms.txt recipes) — built and
+  deployed 2026-09-01. Spec:
+  `docs/superpowers/specs/2026-09-01-agent-native-system-design.md`; plan:
+  `docs/superpowers/plans/2026-09-01-agent-native-system.md`. See "System
+  model" at the top of this file for the orientation map.
