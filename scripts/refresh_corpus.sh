@@ -36,6 +36,11 @@ export HANSARD_PG_DSN="${HANSARD_PG_DSN:-host=localhost port=5433 dbname=hansard
 BIN="$REPO/.venv/bin"
 LOG_TAG="refresh_corpus"
 
+# One ledger run per script invocation (refresh_runs, migration 006). The
+# run_id ties journal lines, Slack alerts and ledger rows together, so
+# `hansard status` can answer "did last night go green?" without journalctl.
+RUN_ID="$(date -Is)"
+
 # Slack webhook is optional; when unset the notify call is a no-op so a machine
 # without it configured still runs the pipeline.
 WEBHOOK="${HANSARD_SLACK_WEBHOOK_URL:-}"
@@ -51,20 +56,54 @@ notify_failure() {
   [[ -z "$WEBHOOK" ]] && return 0
   # Keep the payload small and never let a failed notification mask the real error.
   curl -fsS -m 10 -X POST -H 'Content-type: application/json' \
-    --data "$(printf '{"text":":rotating_light: hansard corpus refresh failed at *%s* (exit %s) on %s"}' \
-              "$stage" "$code" "$(hostname)")" \
+    --data "$(printf '{"text":":rotating_light: hansard corpus refresh failed at *%s* (exit %s) on %s — run %s"}' \
+              "$stage" "$code" "$(hostname)" "$RUN_ID")" \
     "$WEBHOOK" >/dev/null 2>&1 || log "slack notification failed (ignored)"
+}
+
+# Ledger writes must never break the refresh itself — same discipline as the
+# Slack webhook. log-stage upserts on (run_id, stage): the finish call fills
+# exit_code/finished_at without clobbering the start call's started_at.
+ledger_start() {
+  "$BIN/hansard" log-stage "$RUN_ID" "$1" --started-at "$(date -Is)" \
+    >/dev/null 2>&1 || log "ledger write failed for $1 start (ignored)"
+}
+
+ledger_finish() {
+  "$BIN/hansard" log-stage "$RUN_ID" "$1" --started-at "$(date -Is)" \
+      --finished-at "$(date -Is)" --exit-code "$2" \
+    >/dev/null 2>&1 || log "ledger write failed for $1 finish (ignored)"
 }
 
 run_stage() {
   local stage="$1"; shift
   log "start $stage"
+  ledger_start "$stage"
   if ! "$@"; then
     local code=$?
+    ledger_finish "$stage" "$code"
     notify_failure "$stage" "$code"
     exit "$code"
   fi
+  ledger_finish "$stage" 0
   log "done $stage"
+}
+
+# Same as run_stage but the pipeline continues on failure: these stages are
+# member-profile/summary enhancements, not part of the searchable corpus.
+run_stage_nonfatal() {
+  local stage="$1"; shift
+  log "start $stage"
+  ledger_start "$stage"
+  if "$@"; then
+    ledger_finish "$stage" 0
+    log "done $stage"
+  else
+    local code=$?
+    ledger_finish "$stage" "$code"
+    log "$stage failed (exit $code) — continuing, corpus is already searchable"
+    notify_failure "$stage (non-fatal)" "$code"
+  fi
 }
 
 log "refreshing from $SINCE (lookback ${LOOKBACK_DAYS}d)"
@@ -82,32 +121,11 @@ run_stage rebuild-speakers "$BIN/hansard" rebuild-speakers
 # before or after embed; kept here so all speaker-identity-dependent mining is
 # grouped together. Each is non-fatal, same rationale as summaries below: these
 # are member-profile enhancements, not part of the searchable corpus itself.
-log "start mine-roles"
-if "$BIN/hansard" mine-roles; then
-  log "done mine-roles"
-else
-  code=$?
-  log "mine-roles failed (exit $code) — continuing, corpus is already searchable"
-  notify_failure "mine-roles (non-fatal)" "$code"
-fi
+run_stage_nonfatal mine-roles "$BIN/hansard" mine-roles
 
-log "start mine-interjections"
-if "$BIN/hansard" mine-interjections; then
-  log "done mine-interjections"
-else
-  code=$?
-  log "mine-interjections failed (exit $code) — continuing, corpus is already searchable"
-  notify_failure "mine-interjections (non-fatal)" "$code"
-fi
+run_stage_nonfatal mine-interjections "$BIN/hansard" mine-interjections
 
-log "start fetch-portraits"
-if "$BIN/hansard" fetch-portraits; then
-  log "done fetch-portraits"
-else
-  code=$?
-  log "fetch-portraits failed (exit $code) — continuing, corpus is already searchable"
-  notify_failure "fetch-portraits (non-fatal)" "$code"
-fi
+run_stage_nonfatal fetch-portraits "$BIN/hansard" fetch-portraits
 
 # 3. Embeddings for speeches that do not have chunks yet.
 run_stage embed "$BIN/python" -m web.db.embed \
@@ -115,16 +133,12 @@ run_stage embed "$BIN/python" -m web.db.embed \
 
 # 4. Summaries + representative quotes for the new window. Non-fatal: a summary
 #    is an enhancement, and an LLM outage should not hold back a searchable corpus.
-log "start summaries"
-if "$BIN/hansard" generate-summaries --since "$SINCE"; then
-  log "done summaries"
-else
-  code=$?
-  log "summaries failed (exit $code) — continuing, corpus is already searchable"
-  notify_failure "generate-summaries (non-fatal)" "$code"
-fi
+run_stage_nonfatal generate-summaries "$BIN/hansard" generate-summaries --since "$SINCE"
 
-# Report what the corpus now covers, so the log answers "is it current?".
+# Report what the corpus now covers, so the log answers "is it current?". The
+# synthetic 'report' ledger row marks the run as having reached the end — a
+# run whose ledger lacks it died mid-flight.
+ledger_start report
 LATEST="$("$BIN/python" - <<'PY'
 import os, psycopg2
 with psycopg2.connect(os.environ["HANSARD_PG_DSN"]) as c, c.cursor() as cur:
@@ -133,4 +147,5 @@ with psycopg2.connect(os.environ["HANSARD_PG_DSN"]) as c, c.cursor() as cur:
     print(f"{d} ({n} speeches)")
 PY
 )"
+ledger_finish report 0
 log "corpus now current to $LATEST"
