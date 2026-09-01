@@ -64,6 +64,35 @@ def test_log_stage_start_then_finish_is_one_row(clean_ledger):
     assert detail == "boom"
 
 
+def test_collect_status_matches_direct_sql(clean_ledger):
+    from hansard.status import collect_status
+    with open_db() as c:
+        report = collect_status(c)
+        with c.cursor() as cur:
+            cur.execute("SELECT min(date), max(date), count(*) FROM speeches WHERE date <> ''")
+            lo, hi, _ = cur.fetchone()
+            cur.execute("""
+                SELECT count(*) FROM speeches s
+                WHERE NOT EXISTS (SELECT 1 FROM chunks ch WHERE ch.speech_id = s.id)
+            """)
+            backlog = cur.fetchone()[0]
+    assert report["record"]["coverage_start"] == str(lo)
+    assert report["record"]["coverage_end"] == str(hi)
+    assert report["derived"]["chunk_backlog"] == backlog
+    # JSON-safe end to end against real DB types (dates, Decimals).
+    import json
+    json.dumps(report)
+
+
+def test_status_cli_exits_2_when_db_unreachable(monkeypatch):
+    from hansard.cli.main import cli
+    monkeypatch.setenv("HANSARD_PG_DSN",
+                       "host=127.0.0.1 port=9 dbname=x user=x password=x connect_timeout=2")
+    res = CliRunner().invoke(cli, ["status"])
+    assert res.exit_code == 2
+    assert "Traceback" not in res.output
+
+
 def test_log_stage_finish_twice_is_idempotent(clean_ledger):
     from hansard.cli.main import cli
     runner = CliRunner()

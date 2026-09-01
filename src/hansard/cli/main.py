@@ -268,6 +268,29 @@ def fetch_portraits_cmd(dest):
             "untouched; check the members API response shape")
 
 
+@cli.command()
+@click.option("--json", "as_json", is_flag=True, help="Emit the report as one JSON object.")
+def status(as_json):
+    """Report whole-system state in layer order: record, derived, refresh, storage.
+
+    Reports, never judges (exit 0 = reported, 2 = DB unreachable; never 1 —
+    invariant judgement is `hansard doctor`'s job). Check this before
+    journalctl: it answers "is the corpus current, is anything backlogged,
+    did last night's refresh go green" in one call.
+    """
+    import json as _json
+    import psycopg2
+    from hansard.status import collect_status, render_status
+
+    try:
+        with open_db() as conn:
+            report = collect_status(conn)
+    except psycopg2.Error as exc:
+        click.echo(f"status: cannot report — {str(exc).strip()}", err=True)
+        sys.exit(2)
+    click.echo(_json.dumps(report, indent=2) if as_json else render_status(report))
+
+
 def log_stage_upsert(conn, run_id: str, stage: str, started_at: str,
                      finished_at: str | None = None, exit_code: int | None = None,
                      detail: str | None = None) -> None:
