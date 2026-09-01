@@ -1,9 +1,9 @@
 # Hansard as an agent-native system — design
 
 Date: 2026-09-01
-Status: draft — decisions proposed by Claude at dw's direction ("make the whole
-system agent-intuitive, agent-ergonomic, agent-accretive"); freeze on dw's
-approval.
+Status: approved by dw 2026-09-01 ("approval, go until end"). Decisions were
+proposed by Claude at dw's direction ("make the whole system agent-intuitive,
+agent-ergonomic, agent-accretive").
 Builds on: `2026-08-18-hansard-ai-interface-design.md` (consumer surface —
 unchanged by this spec except where named below).
 

@@ -1,0 +1,77 @@
+"""Ledger, status and doctor against real Postgres (skipped if HANSARD_PG_DSN unset).
+
+Spec: docs/superpowers/specs/2026-09-01-agent-native-system-design.md.
+The log-stage tests go through the real CLI (which commits), so cleanup is
+explicit on run_id LIKE 'test-%' rather than relying on the rollback fixture.
+"""
+import os
+
+import pytest
+from click.testing import CliRunner
+
+from hansard.extract.store import open_db
+
+HAS_PG = "HANSARD_PG_DSN" in os.environ
+
+pytestmark = pytest.mark.skipif(
+    not HAS_PG, reason="HANSARD_PG_DSN not set — skipping Postgres-backed tests")
+
+RUN_ID = "test-2026-09-01T00:00:00+10:00"
+T0 = "2026-09-01T04:00:00+10:00"
+T1 = "2026-09-01T04:05:00+10:00"
+
+
+@pytest.fixture
+def clean_ledger():
+    """Delete test- rows before and after; the CLI commits for real."""
+    def wipe():
+        with open_db() as c:
+            with c.cursor() as cur:
+                cur.execute("DELETE FROM refresh_runs WHERE run_id LIKE 'test-%'")
+            c.commit()
+    wipe()
+    yield
+    wipe()
+
+
+def _rows(run_id):
+    with open_db() as c, c.cursor() as cur:
+        cur.execute("""
+            SELECT stage, started_at, finished_at, exit_code, detail
+            FROM refresh_runs WHERE run_id = %s ORDER BY stage
+        """, (run_id,))
+        return cur.fetchall()
+
+
+def test_log_stage_start_then_finish_is_one_row(clean_ledger):
+    from hansard.cli.main import cli
+    runner = CliRunner()
+    res = runner.invoke(cli, ["log-stage", RUN_ID, "extract", "--started-at", T0])
+    assert res.exit_code == 0, res.output
+    res = runner.invoke(cli, ["log-stage", RUN_ID, "extract",
+                              "--started-at", T1,  # must NOT clobber the original
+                              "--finished-at", T1, "--exit-code", "7",
+                              "--detail", "boom"])
+    assert res.exit_code == 0, res.output
+
+    rows = _rows(RUN_ID)
+    assert len(rows) == 1
+    stage, started, finished, code, detail = rows[0]
+    assert stage == "extract"
+    assert started.isoformat().startswith("2026-09-01T04:00")  # first call's value kept
+    assert finished is not None
+    assert code == 7
+    assert detail == "boom"
+
+
+def test_log_stage_finish_twice_is_idempotent(clean_ledger):
+    from hansard.cli.main import cli
+    runner = CliRunner()
+    for _ in range(2):
+        res = runner.invoke(cli, ["log-stage", RUN_ID, "embed",
+                                  "--started-at", T0, "--finished-at", T1,
+                                  "--exit-code", "0"])
+        assert res.exit_code == 0, res.output
+    rows = _rows(RUN_ID)
+    assert len(rows) == 1
+    assert rows[0][3] == 0

@@ -268,6 +268,48 @@ def fetch_portraits_cmd(dest):
             "untouched; check the members API response shape")
 
 
+def log_stage_upsert(conn, run_id: str, stage: str, started_at: str,
+                     finished_at: str | None = None, exit_code: int | None = None,
+                     detail: str | None = None) -> None:
+    """Upsert one (run, stage) ledger row; caller owns commit.
+
+    Called twice per stage by scripts/refresh_corpus.sh — at start (no exit
+    yet) and at finish. The second call fills finished_at/exit_code/detail
+    but never clobbers the original started_at.
+    """
+    with conn.cursor() as cur:
+        cur.execute("""
+            INSERT INTO refresh_runs (run_id, stage, started_at, finished_at, exit_code, detail)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (run_id, stage) DO UPDATE SET
+                finished_at = COALESCE(EXCLUDED.finished_at, refresh_runs.finished_at),
+                exit_code   = COALESCE(EXCLUDED.exit_code,   refresh_runs.exit_code),
+                detail      = COALESCE(EXCLUDED.detail,      refresh_runs.detail)
+        """, (run_id, stage, started_at, finished_at, exit_code, detail))
+
+
+@cli.command("log-stage")
+@click.argument("run_id")
+@click.argument("stage")
+@click.option("--started-at", required=True, help="ISO timestamp (stage start).")
+@click.option("--finished-at", default=None, help="ISO timestamp (stage end).")
+@click.option("--exit-code", default=None, type=int)
+@click.option("--detail", default=None)
+def log_stage_cmd(run_id, stage, started_at, finished_at, exit_code, detail):
+    """Record one refresh stage in the refresh_runs ledger (upsert).
+
+    The refresh script wraps every call in `|| log ...` — a ledger write
+    failing must never break the refresh itself.
+    """
+    with open_db() as conn:
+        log_stage_upsert(conn, run_id, stage, started_at,
+                         finished_at=finished_at, exit_code=exit_code,
+                         detail=detail)
+        conn.commit()
+    click.echo(f"logged {run_id} / {stage}"
+               + (f" exit={exit_code}" if exit_code is not None else " (started)"))
+
+
 @cli.command("mine-interjections")
 def mine_interjections_cmd():
     """Rebuild interjections by mining speech text.
