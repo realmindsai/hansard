@@ -1,9 +1,10 @@
 """The Content-Security-Policy this app sends, and why each directive is what it is.
 
 Bead security-89v. hansard is a PUBLIC, anonymous search UI and the 2026-06
-audit flagged XSS on it. The Cloudflare zone Transform Rule adds only
-`frame-ancestors self`, which is clickjacking cover and does nothing for script
-injection — so the script policy has to come from the app.
+audit flagged XSS on it. All the Cloudflare zone Transform Rule ever gave it
+was `frame-ancestors self`, which is clickjacking cover and does nothing for
+script injection — so the script policy has to come from the app. hansard is
+now excluded from that rule entirely; see header_name() for why it had to be.
 
 The policy lives here rather than inline in main.py so the tests can assert it
 against the real frontend (tests/web/test_csp.py scans the templates and fails
@@ -103,33 +104,43 @@ def header_name(enforce: bool) -> str:
     console the experiment instead. HANSARD_CSP_ENFORCE=true promotes it, and
     unsetting it is an instant rollback that needs no deploy.
 
-    DO NOT SET HANSARD_CSP_ENFORCE=true UNTIL THE CLOUDFLARE RULE IS FIXED.
-    Enforcing is currently WORSE than report-only in production, and this was
-    measured, not predicted — tried on 2026-09-16 and rolled back in ~90s:
+    ENFORCING, AND ONLY BECAUSE THE CLOUDFLARE RULE WAS FIXED FIRST. Enabling
+    HANSARD_CSP_ENFORCE before that would have been worse than report-only,
+    which was measured rather than predicted — tried 2026-09-16 and rolled
+    back in ~90s:
 
         # app origin, totoro:8200 — the full policy, correct
-        content-security-policy: default-src 'self'; script-src 'nonce-…' …
+        content-security-policy: default-src 'self'; script-src 'nonce-...' ...
         # same response through Cloudflare — everything gone
         content-security-policy: frame-ancestors 'self'
 
-    The zone Transform Rule from security-56s REPLACES the header rather than
-    appending to it. So enforcing loses twice: the browser never sees the real
-    policy, AND the report-only header is no longer sent, so the violation
-    reports stop too. Report-only survives only because it is a different
-    header name the rule does not match.
+    The zone Transform Rule from security-56s SETS these headers, and Set means
+    replace. Enforcing therefore lost twice: the browser never saw the real
+    policy, AND the report-only header stopped being sent, so the violation
+    reports stopped with it. Report-only had survived only by having a header
+    name the rule does not match.
 
-    This is security-89v's original trap, arriving from the direction nobody
-    was watching: not "a weak CSP satisfies the checker" but "the fix that
-    cleared 29 header findings estate-wide silently deletes any real CSP an
-    app tries to ship". It is not specific to hansard — security-sdr's
-    bike-rail and coach-talk will hit exactly this wall behind the same zone.
+    That is security-89v's trap arriving from the direction nobody watched —
+    not "a weak CSP satisfies the checker" but "the change that cleared 29
+    header findings estate-wide silently deletes any real CSP an app ships".
 
-    Fixing it is a Cloudflare change, not an app change. Either scope the rule
-    to skip hosts that send their own policy, or switch its action from set to
-    add (browsers then enforce the intersection of both headers, which is
-    fine because this policy already contains frame-ancestors 'self' — that
-    parity is why it is in the list above). Do not work around it in the app
-    by inventing a header name Cloudflare does not match. Re-check with:
+    Resolved 2026-09-16 by excluding this host from the rule, the same way
+    business-analyser, the apex and www already were, and for the same reason:
+    they carry their own headers. The rule's expression is raw syntax, chained
+    with and — not the dashboard's set-builder:
+
+        http.host ne "business-analyser.realmindsai.com.au" and http.host ne
+        "realmindsai.com.au" and http.host ne "www.realmindsai.com.au" and
+        http.host ne "hansard.realmindsai.com.au"
+
+    Excluding a host also drops the rule's X-Frame-Options and
+    X-Content-Type-Options, which is why main.py's middleware sends both
+    itself. Ship those app-side BEFORE editing the rule, never after.
+
+    security-sdr's bike-rail and coach-talk sit behind the same zone and will
+    hit this wall too; excluding each host as it grows a real policy is the
+    established pattern, switching the rule's action from set to add the
+    alternative nobody has taken yet. Re-check with:
 
         # must show the full policy, not just frame-ancestors
         curl -sI https://hansard.realmindsai.com.au/ | rg -i content-security
