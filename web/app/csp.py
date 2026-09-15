@@ -103,18 +103,35 @@ def header_name(enforce: bool) -> str:
     console the experiment instead. HANSARD_CSP_ENFORCE=true promotes it, and
     unsetting it is an instant rollback that needs no deploy.
 
-    ONE CLOUDFLARE QUESTION IS STILL OPEN BEFORE PROMOTING. It does not affect
-    report-only, and it is not fixable in this repo:
+    DO NOT SET HANSARD_CSP_ENFORCE=true UNTIL THE CLOUDFLARE RULE IS FIXED.
+    Enforcing is currently WORSE than report-only in production, and this was
+    measured, not predicted — tried on 2026-09-16 and rolled back in ~90s:
 
-    The zone Transform Rule already sets `Content-Security-Policy:
-    frame-ancestors 'self'` on every response. Report-only is a DIFFERENT
-    header name, so the rule cannot touch it, and both headers are observed
-    coexisting on the deployed site today. But once this app sends the
-    enforcing header too, whether the rule appends (browsers then enforce the
-    intersection, which is fine) or replaces (the whole policy silently reverts
-    to frame-ancestors — the trap security-89v was opened about, wearing a new
-    hat) has to be read off the deployed site:
+        # app origin, totoro:8200 — the full policy, correct
+        content-security-policy: default-src 'self'; script-src 'nonce-…' …
+        # same response through Cloudflare — everything gone
+        content-security-policy: frame-ancestors 'self'
 
+    The zone Transform Rule from security-56s REPLACES the header rather than
+    appending to it. So enforcing loses twice: the browser never sees the real
+    policy, AND the report-only header is no longer sent, so the violation
+    reports stop too. Report-only survives only because it is a different
+    header name the rule does not match.
+
+    This is security-89v's original trap, arriving from the direction nobody
+    was watching: not "a weak CSP satisfies the checker" but "the fix that
+    cleared 29 header findings estate-wide silently deletes any real CSP an
+    app tries to ship". It is not specific to hansard — security-sdr's
+    bike-rail and coach-talk will hit exactly this wall behind the same zone.
+
+    Fixing it is a Cloudflare change, not an app change. Either scope the rule
+    to skip hosts that send their own policy, or switch its action from set to
+    add (browsers then enforce the intersection of both headers, which is
+    fine because this policy already contains frame-ancestors 'self' — that
+    parity is why it is in the list above). Do not work around it in the app
+    by inventing a header name Cloudflare does not match. Re-check with:
+
+        # must show the full policy, not just frame-ancestors
         curl -sI https://hansard.realmindsai.com.au/ | rg -i content-security
 
     The edge's own injected inline <script> is NOT a blocker, though it looked
