@@ -32,6 +32,19 @@ dependencies = [
 [project.scripts]
 hansard = "hansard.cli.main:cli"
 
+[tool.uv]
+# Supply-chain cooldown: skip releases published in the last 3 days, since a
+# brand-new version is the shape a compromised one arrives in. Declared HERE,
+# not passed as a --exclude-newer flag, and that distinction is the whole
+# point: uv records the resolution options it was given into uv.lock's
+# [options] block, so a cooldown supplied only on the command line is dropped
+# by the next resolve that does not repeat the flag. That is what kept
+# stripping the block out of uv.lock on every `uv run` — including on totoro,
+# where hansard.service runs `uv run uvicorn`, so each service restart dirtied
+# the checkout and blocked the next deploy pull. It was never a uv version
+# being too old. Pinned in the project, it survives every resolve on any box.
+exclude-newer = "3 days"
+
 [tool.rye]
 managed = true
 
