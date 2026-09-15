@@ -102,5 +102,26 @@ def header_name(enforce: bool) -> str:
     enforcing makes every visitor the experiment; report-only makes the browser
     console the experiment instead. HANSARD_CSP_ENFORCE=true promotes it, and
     unsetting it is an instant rollback that needs no deploy.
+
+    TWO CLOUDFLARE BLOCKERS MUST CLEAR BEFORE PROMOTING (both found 2026-09-15
+    by reading https://hansard.realmindsai.com.au/ ; neither affects
+    report-only, and neither is fixable in this repo):
+
+    1. The edge injects its own inline <script> — the bot-detection challenge
+       platform, which builds a <script src="/cdn-cgi/challenge-platform/
+       scripts/jsd/main.js">. It carries no nonce, because Cloudflare cannot
+       know ours, so an enforcing script-src blocks it and with it Cloudflare's
+       bot signal. Removing the injection (it comes with Bot Fight Mode) is a
+       zone-level decision, not an app change.
+
+    2. The zone Transform Rule already sets `Content-Security-Policy:
+       frame-ancestors 'self'` on every response. Report-only is a DIFFERENT
+       header name, so the rule cannot touch it — but once this app sends the
+       enforcing header too, whether the rule appends (browsers then enforce
+       the intersection, which is fine) or replaces (the whole policy silently
+       reverts to frame-ancestors, which is the trap security-89v was opened
+       about, wearing a new hat) has to be checked on the deployed site:
+
+           curl -sI https://hansard.realmindsai.com.au/ | rg -i content-security
     """
     return "Content-Security-Policy" if enforce else "Content-Security-Policy-Report-Only"
