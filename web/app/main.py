@@ -462,8 +462,17 @@ from web.app.mcp_server import mcp as _hansard_mcp
 
 
 @app.middleware("http")
-async def _content_security_policy(request: Request, call_next):
-    """Send the script policy on every response (bead security-89v).
+async def _security_headers(request: Request, call_next):
+    """Send the script policy and its two companions on every response.
+
+    Bead security-89v for the CSP; X-Frame-Options and X-Content-Type-Options
+    are here for a specific reason. They reach visitors today only because the
+    Cloudflare zone Transform Rule adds them (security-56s). That same rule
+    REPLACES this app's Content-Security-Policy with `frame-ancestors 'self'`
+    — measured, see web/app/csp.py — so hansard has to be excluded from it,
+    exactly as the apex and www hosts already are. Those two were excluded
+    because they carry their own headers; sending ours here is what earns
+    hansard the same exclusion without losing XFO/XCTO in the process.
 
     In the app rather than in nginx on purpose. nginx's `add_header` does not
     inherit into sibling location blocks, so a CSP added next to the /static/
@@ -480,6 +489,10 @@ async def _content_security_policy(request: Request, call_next):
     response = await call_next(request)
     response.headers[_csp.header_name(_settings.csp_enforce)] = (
         _csp.build_policy(request.state.csp_nonce))
+    # Same values the zone rule sets, so the swap is a no-op for visitors.
+    # While hansard is still in the rule these are simply set twice.
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 

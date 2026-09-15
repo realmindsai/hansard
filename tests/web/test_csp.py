@@ -224,3 +224,23 @@ def test_jinja_can_read_the_nonce_off_the_request(csp_client):
     ).render(request=endpoint_view)
 
     assert rendered == f'<script nonce="{nonce}">'
+
+
+# --- the headers Cloudflare currently supplies, so the app can own them ------
+
+def test_app_sends_x_frame_options(csp_client):
+    """Prerequisite for excluding hansard from the zone Transform Rule.
+
+    X-Frame-Options and X-Content-Type-Options reach visitors only because
+    that rule adds them (security-56s). The rule is also what deletes this
+    app's real CSP, so hansard has to leave it — and the way apex/www already
+    left it is by carrying these headers themselves. Sending them here first
+    means the exclusion drops nothing.
+    """
+    r = csp_client.get(PROBE)
+    assert r.headers.get("x-frame-options") == "SAMEORIGIN"
+
+
+def test_app_sends_x_content_type_options(csp_client):
+    r = csp_client.get(PROBE)
+    assert r.headers.get("x-content-type-options") == "nosniff"
