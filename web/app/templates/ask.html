@@ -108,7 +108,7 @@
   </div>
   <div id="stream-sources" style="margin-top:32px"></div>
 
-  <script>
+  <script nonce="{{ request.state.csp_nonce }}">
   (function() {
     var q = {{ q|tojson }};
     var textEl = document.getElementById('stream-text');

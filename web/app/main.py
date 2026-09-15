@@ -455,8 +455,32 @@ def sitting_day(request: Request, sitting_date: str, format: str = "",
 # --- MCP server (AI-native interface, bead hansard-a7e) ----------------------
 # Mounted last so every route above wins first; the sub-app answers /mcp.
 # Stateless streamable HTTP, retrieval-only tools — see web/app/mcp_server.py.
+from web.app import csp as _csp
 from web.app import rate_limit as _rate_limit
+from web.app.config import settings as _settings
 from web.app.mcp_server import mcp as _hansard_mcp
+
+
+@app.middleware("http")
+async def _content_security_policy(request: Request, call_next):
+    """Send the script policy on every response (bead security-89v).
+
+    In the app rather than in nginx on purpose. nginx's `add_header` does not
+    inherit into sibling location blocks, so a CSP added next to the /static/
+    alias would cover stylesheets and cover no HTML document at all — the exact
+    shape of a policy that looks present and protects nothing. Here it wraps
+    every route including the mounted /mcp sub-app, and it travels with the app
+    whether or not nginx is the thing in front of it.
+
+    The nonce is minted per response and published on request.state so Jinja can
+    reach it as request.state.csp_nonce — Starlette's request.state is backed by
+    the ASGI scope, so the Request the endpoint builds sees the same value.
+    """
+    request.state.csp_nonce = _csp.new_nonce()
+    response = await call_next(request)
+    response.headers[_csp.header_name(_settings.csp_enforce)] = (
+        _csp.build_policy(request.state.csp_nonce))
+    return response
 
 
 @app.middleware("http")

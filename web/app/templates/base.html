@@ -102,7 +102,7 @@
     </div>
   </footer>
 
-  <script>
+  <script nonce="{{ request.state.csp_nonce }}">
     // The masthead shortcut hint is rendered as "Ctrl K" server-side; swap in the
     // Command glyph only for Apple keyboards so the hint is never wrong.
     (function () {

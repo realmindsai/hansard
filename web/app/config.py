@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     rag_rate_limit_seconds: float = 5.0
     debug: bool = False
     slack_webhook_url: str = ""  # empty = alerting disabled
+    # False sends Content-Security-Policy-Report-Only; true enforces the same
+    # policy. Default off so a deploy can never break the UI on a CSP the real
+    # browser has not been watched against yet. See web/app/csp.py.
+    csp_enforce: bool = False
 
     model_config = {"env_file": "web/.env", "env_prefix": "HANSARD_"}
 

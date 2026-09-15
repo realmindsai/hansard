@@ -1,0 +1,106 @@
+"""The Content-Security-Policy this app sends, and why each directive is what it is.
+
+Bead security-89v. hansard is a PUBLIC, anonymous search UI and the 2026-06
+audit flagged XSS on it. The Cloudflare zone Transform Rule adds only
+`frame-ancestors self`, which is clickjacking cover and does nothing for script
+injection — so the script policy has to come from the app.
+
+The policy lives here rather than inline in main.py so the tests can assert it
+against the real frontend (tests/web/test_csp.py scans the templates and fails
+if a script or stylesheet host appears that this policy does not allow). A
+hand-tuned CSP that nothing checks goes stale the first time someone adds a CDN.
+
+Every allowance below is a fact about the current frontend, not a default:
+
+  script-src   'self'            /static/copy.js, /static/shortcuts.js
+               'nonce-…'         the two inline <script> blocks (base.html,
+                                 ask.html). A nonce, never 'unsafe-inline' —
+                                 the whole point of the directive is that an
+                                 injected <script> has no nonce to present.
+               'unsafe-eval'     Alpine.js evaluates x-data/x-show/x-text
+                                 expressions with new Function(). See the
+                                 caveat below; this is the weak link.
+               unpkg.com         htmx 1.9.12 and Alpine 3 are loaded from it.
+
+  style-src    'unsafe-inline'   ~280 inline style="" attributes across the
+                                 templates. Style ATTRIBUTES cannot carry a
+                                 nonce (only <style> elements can), so the only
+                                 alternatives are hashing every attribute or
+                                 moving all of them into style.css. Scoped to
+                                 style-src alone and never to script-src: an
+                                 injected style attribute can restyle a page,
+                                 it cannot execute.
+               fonts.googleapis  the Google Fonts <link> in base.html and the
+                                 @import at the top of static/style.css.
+
+  font-src     fonts.gstatic     where fonts.googleapis.com's CSS points.
+  img-src      'self'            portraits are served from /static/portraits/.
+  connect-src  'self'            the /ask SSE fetch is same-origin.
+  form-action  'self'            all three <form action="/ask"> are local.
+  base-uri     'none'            an injected <base> otherwise reroutes every
+                                 relative script URL above.
+  object-src   'none'            no <object>/<embed> anywhere; plugins are a
+                                 classic script-src bypass.
+  frame-ancestors 'self'         parity with the zone Transform Rule, so the
+                                 app is not weaker than the edge when a request
+                                 arrives without the edge in front of it.
+
+CAVEAT — 'unsafe-eval' is a real hole, and it is Alpine's. With Alpine loaded,
+an attacker who can inject an ATTRIBUTE (not a whole script tag) can execute
+via x-init even though script-src blocks their <script>. Removing it needs
+Alpine's CSP build, which requires rewriting the x-data expressions in
+debate.html as Alpine.data() components — the only page that uses Alpine, for a
+collapse toggle and a scroll-to. That is a frontend change, deliberately not
+done here. Until it is, this policy raises the cost of XSS rather than closing
+it, and that is the honest claim to make about it.
+"""
+from __future__ import annotations
+
+import secrets
+
+# Ordered so the script policy reads first; browsers do not care about order.
+_DIRECTIVES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("default-src", ("'self'",)),
+    ("script-src", ("'self'", "'unsafe-eval'", "https://unpkg.com")),
+    ("style-src", ("'self'", "'unsafe-inline'", "https://fonts.googleapis.com")),
+    ("font-src", ("'self'", "https://fonts.gstatic.com")),
+    ("img-src", ("'self'",)),
+    ("connect-src", ("'self'",)),
+    ("form-action", ("'self'",)),
+    ("frame-ancestors", ("'self'",)),
+    ("base-uri", ("'none'",)),
+    ("object-src", ("'none'",)),
+)
+
+# The nonce goes in script-src only. Style attributes cannot use one.
+_NONCED = "script-src"
+
+
+def new_nonce() -> str:
+    """A fresh nonce for one response.
+
+    Per-response is not decoration: a nonce reused across responses is a nonce
+    an attacker can read from one page and replay into an injection on another.
+    """
+    return secrets.token_urlsafe(16)
+
+
+def build_policy(nonce: str) -> str:
+    """Render the policy string carrying `nonce`."""
+    parts = []
+    for name, sources in _DIRECTIVES:
+        if name == _NONCED:
+            sources = (f"'nonce-{nonce}'",) + sources
+        parts.append(" ".join((name,) + tuple(sources)))
+    return "; ".join(parts)
+
+
+def header_name(enforce: bool) -> str:
+    """Report-only until the policy has been watched against the real UI.
+
+    A script-src tuned by reading the templates is a hypothesis. Shipping it
+    enforcing makes every visitor the experiment; report-only makes the browser
+    console the experiment instead. HANSARD_CSP_ENFORCE=true promotes it, and
+    unsetting it is an instant rollback that needs no deploy.
+    """
+    return "Content-Security-Policy" if enforce else "Content-Security-Policy-Report-Only"
