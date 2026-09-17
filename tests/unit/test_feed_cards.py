@@ -178,9 +178,13 @@ class TestQuoteAttribution:
         ]
         card = build_debate_cards(rows)[0]
         assert "no terrors" in card["quote"]
-        assert card["lead_speaker"] == "Bev McArthur"
-        assert card["party"] == "LIB"
-        assert card["electorate"] == "Western Victoria"
+        assert card["lead_speaker"] == "Enver Erdogan"
+        assert card["quote_speaker"] == "Bev McArthur"
+        assert card["quote_party"] == "LIB"
+        assert card["quote_electorate"] == "Western Victoria"
+
+        # assert card["party"] == "LIB"
+        # assert card["electorate"] == "Western Victoria"
         # Debate-level counts are unchanged by the byline switch.
         assert card["contributions"] == 4
         assert card["speaker_count"] == 2

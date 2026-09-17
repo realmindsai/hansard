@@ -73,11 +73,11 @@ def build_debate_cards(rows, limit: int | None = None) -> list[dict]:
         # carries its own speech row: the byline must be the person who said it.
         curated = r.get("representative_quote")
         if curated and str(curated).strip():
-            card["_quotes"].append((str(curated).strip(), True, spk_key, r))
+            card["_quotes"].append((str(curated).strip(), True, r))
         # Strip Hansard's attribution preamble so the quote opens on substance.
         body = strip_speech_preamble(r.get("text"))
         if body:
-            card["_quotes"].append((body, False, spk_key, r))
+            card["_quotes"].append((body, False, r))
         if card["summary"] is None and r.get("summary"):
             card["summary"] = r["summary"]
 
@@ -109,20 +109,26 @@ def build_debate_cards(rows, limit: int | None = None) -> list[dict]:
         # on a verbatim record, the name under a quote must be the person who
         # said it (a real front-page card put a Liberal's words under the ALP
         # minister who happened to be the debate's busiest contributor).
-        good_lead = [q for q in quotes if q[2] == lead_key and usable(q[0], q[1])]
-        good_other = [q for q in quotes if q[2] != lead_key and usable(q[0], q[1])]
-        any_lead = [q for q in quotes if q[2] == lead_key]
+        def spk(row):
+            return row.get("speaker_key") or (row.get("speaker") or "").lower()
+
+        good_lead = [q for q in quotes if spk(q[2]) == lead_key and usable(q[0], q[1])]
+        good_other = [q for q in quotes if spk(q[2]) != lead_key and usable(q[0], q[1])]
+        any_lead = [q for q in quotes if spk(q[2]) == lead_key]
         chosen = (good_lead or good_other or any_lead or quotes or [None])[0]
         if chosen is None:
             card["quote"] = ""
+            card["quote_speaker"] = None
+            card["quote_party"] = None
+            card["quote_electorate"] = None
+            card["quote_pdf_url"] = None
         else:
             card["quote"] = chosen[0]
-            if chosen[2] != lead_key:
-                author_row = chosen[3]
-                card["lead_speaker"] = author_row.get("speaker")
-                card["party"] = author_row.get("party")
-                card["electorate"] = author_row.get("electorate")
-                card["pdf_url"] = author_row.get("pdf_url") or card["pdf_url"]
+            author_row = chosen[2]
+            card["quote_speaker"] = author_row.get("speaker")
+            card["quote_party"] = author_row.get("party")
+            card["quote_electorate"] = author_row.get("electorate")
+            card["quote_pdf_url"] = author_row.get("pdf_url") or card["pdf_url"]
         cards.append(card)
 
     cards.sort(key=lambda c: (-c["contributions"], c["title"] or ""))

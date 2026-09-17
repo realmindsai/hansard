@@ -94,13 +94,13 @@
       <blockquote class="vh-story__pull">
         “{{ lead.quote | truncate(320, true, '…') }}”
         <div style="font-style:normal;font-size:12px;font-family:var(--vh-sans);color:var(--vh-mute);margin-top:10px">
-          — {{ lead.lead_speaker }}, {{ lead.date | human_date }}
+          — {{ lead.quote_speaker }}, {{ lead.date | human_date }}
         </div>
       </blockquote>
       <div class="vh-story__meta">
-        {% if lead.party %}<span class="vh-party vh-party--{{ lead.party }}">{{ lead.party }}</span>{% endif %}
-        <b style="color:var(--vh-ink);font-weight:600;margin-left:6px">{{ lead.lead_speaker }}</b>
-        {% if lead.electorate %}<span style="color:var(--vh-mute)">· {{ lead.electorate }}</span>{% endif %}
+        {% if lead.quote_party %}<span class="vh-party vh-party--{{ lead.quote_party }}">{{ lead.quote_party }}</span>{% endif %}
+        <b style="color:var(--vh-ink);font-weight:600;margin-left:6px">{{ lead.quote_speaker }}</b>
+        {% if lead.quote_electorate %}<span style="color:var(--vh-mute)">· {{ lead.quote_electorate }}</span>{% endif %}
         <span style="margin-left:auto;display:flex;gap:12px">
           {% if lead.filename and lead.section_header %}
           {% set safe_section = lead.section_header | replace('/', '|') | urlencode %}
@@ -108,8 +108,8 @@
           {% endif %}
           {# Provenance: link to Parliament's own PDF so a reader can verify the
              passage against the official record (hansard-bzq). #}
-          {% if lead.pdf_url %}
-          <a href="{{ lead.pdf_url }}" class="vh-link" target="_blank" rel="noopener">Official PDF ↗</a>
+          {% if lead.quote_pdf_url %}
+          <a href="{{ lead.quote_pdf_url }}" class="vh-link" target="_blank" rel="noopener">Official PDF ↗</a>
           {% endif %}
         </span>
       </div>
@@ -126,8 +126,8 @@
         <h2 class="vh-h2" style="margin:0 0 8px">{{ story.title }}</h2>
         <p class="vh-small" style="margin:0 0 10px">“{{ story.quote | truncate(150, true, '…') }}”</p>
         <div style="display:flex;gap:10px;align-items:center;font-family:var(--vh-sans);font-size:12px;color:var(--vh-mute)">
-          {% if story.party %}<span class="vh-party vh-party--{{ story.party }}">{{ story.party }}</span>{% endif %}
-          <b style="color:var(--vh-ink)">{{ story.lead_speaker }}</b>
+          {% if story.quote_party %}<span class="vh-party vh-party--{{ story.quote_party }}">{{ story.quote_party }}</span>{% endif %}
+          <b style="color:var(--vh-ink)">{{ story.quote_speaker }}</b>
           {% if story.filename and story.section_header %}
           {% set safe_section = story.section_header | replace('/', '|') | urlencode %}
           <a href="/debate/{{ story.filename|urlencode }}/{{ safe_section }}" class="vh-link" style="margin-left:auto">→</a>
