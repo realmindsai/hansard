@@ -36,7 +36,8 @@ _OTHER_KEY = "zzfixprof bob other"
 _BILL_SECTION = "SPECIAL WIDGETS BILL 2099"
 _ROLE = "Minister for Widgets"
 
-# One speech per (date, section) so debate_count == speech_count == 3.
+# Speeches in the fixture: we have a repeat contribution to the same debate
+# (date, section) so debate_count < speech_count. (4 speeches, 3 debates)
 _SPEECHES = [
     # (sequence_id, date, section_header, activity_type, text)
     (990001, "2099-01-01", _BILL_SECTION, "Second reading",
@@ -45,8 +46,10 @@ _SPEECHES = [
      "A statement about widget factories in the north. " * 6),
     (990003, "2099-03-20", "PETITIONS", "Petitions",
      "I present a petition from residents about widget noise. " * 3),
+    (990004, "2099-01-01", _BILL_SECTION, "Second reading",
+     "A repeat contribution in the SAME debate. " * 3),
 ]
-_OTHER_SPEECH = (990004, "2099-01-05", "FOURTH DEBATE", "Bills",
+_OTHER_SPEECH = (990005, "2099-01-05", "FOURTH DEBATE", "Bills",
                  "As I was saying, the budget papers show growth. " * 4)
 
 
@@ -98,7 +101,7 @@ def profile_fixture(pg_conn):
                             party="LIB", houses=["Legislative Council"],
                             electorate="Northern Victoria",
                             first_seen="2099-01-01", last_seen="2099-03-20",
-                            speech_count=3)
+                            speech_count=4)
             _insert_speaker(cur, name=_OTHER_KEY, display_name="Bob Other",
                             party="ALP", houses=["Legislative Assembly"],
                             electorate="Otherville",
@@ -108,7 +111,7 @@ def profile_fixture(pg_conn):
             cur.execute("""
                 INSERT INTO speaker_parties (name, party, first_seen, last_seen,
                                              speech_count)
-                VALUES (%s, 'LIB', '2099-01-01', '2099-03-20', 3)
+                VALUES (%s, 'LIB', '2099-01-01', '2099-03-20', 4)
             """, [_KEY])
             cur.execute("""
                 INSERT INTO speaker_roles (speaker_key, role, first_seen,
@@ -234,7 +237,7 @@ class TestScopedAsk:
 class TestSpeechList:
     def test_pagination_shows_totals(self, client, profile_fixture):
         r = _get(client, profile_fixture)
-        assert "3 speeches" in r.text
+        assert "4 speeches" in r.text
 
     def test_activity_filter_narrows_the_list(self, client, profile_fixture):
         """Asserted against the htmx partial, not the whole page: the header's
@@ -253,7 +256,7 @@ class TestSpeechList:
         r = client.get(f"/members/{quote(profile_fixture)}",
                        headers={"HX-Request": "true"})
         assert r.status_code == 200
-        assert "3 speeches" in r.text
+        assert "4 speeches" in r.text
         # No masthead / no header block: the filter swap must not re-render them.
         assert "vh-masthead" not in r.text
         assert "Interjects on" not in r.text
@@ -262,6 +265,16 @@ class TestSpeechList:
             self, client, profile_fixture):
         r = _get(client, profile_fixture, page=1)
         assert "vh-masthead" in r.text
+
+
+class TestDebateCount:
+    def test_debate_count_is_distinct_from_speech_count(
+            self, client, profile_fixture):
+        """Regression test for hansard-4yz: debate count equals speech count.
+        A member with 4 speeches across 3 debates should show 3 debates, not 4."""
+        r = _get(client, profile_fixture)
+        assert "3 debates" in r.text
+        assert "4 speeches" in r.text
 
 
 class TestFirstSpeechCaveat:

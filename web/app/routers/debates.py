@@ -54,8 +54,8 @@ def debate_view(request: Request, filename: str, section: str,
             media_type="text/markdown; charset=utf-8")
 
     # house is the populated column; page_header is NULL corpus-wide.
-    ph = (speeches[0].get("house") or speeches[0].get("page_header") or "")
-    chamber = "council" if "council" in ph.lower() else "assembly"
+    ph = speeches[0].get("house") or ""
+    chamber = "council" if "council" in ph.lower() else ("assembly" if "assembly" in ph.lower() else None)
 
     return templates.TemplateResponse(request, "debate.html", context={
         "section": section,
