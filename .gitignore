@@ -30,3 +30,6 @@ web/app/static/portraits/*.jpg
 
 
 
+
+explore/classifier_audit/cache/
+.superpowers/
